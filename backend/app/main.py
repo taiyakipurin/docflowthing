@@ -36,7 +36,8 @@ from app.api.v1.routes import (
     auth_router,
     doc_router,
     server_router,
-    scenario_router
+    scenario_router,
+    automation_job_router
 )
 
 def create_app():
@@ -67,6 +68,7 @@ def create_app():
     api_v1.include_router(doc_router)
     api_v1.include_router(server_router)
     api_v1.include_router(scenario_router)
+    api_v1.include_router(automation_job_router)
     app.include_router(api_v1)
 
     return app

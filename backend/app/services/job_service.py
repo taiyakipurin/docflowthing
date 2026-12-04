@@ -1,11 +1,18 @@
 from sqlalchemy.orm import Session
 from sqlalchemy import select
+from datetime import datetime, timezone
 
 from app.models import AutomationJob, InfrastructureDocument, AutomationScenario, JobServerResult, Server
 from app.schemas.automation_jobs import AutomationJobCreate, AutomationJobResponse
-from app.schemas.job_server_result import JobServerResultCreate
-from app.core.exceptions import JobNotFoundError, DocumentNotFoundError, ScenarioNotFoundError, ScenarioStateError, \
-    DocumentAccessDeniedError, DocumentStateError
+from app.core.exceptions import (
+    JobNotFoundError,
+    DocumentNotFoundError,
+    ScenarioNotFoundError,
+    ScenarioStateError,
+    DocumentAccessDeniedError,
+    DocumentStateError
+)
+from app.services.ansible_service import ANSIBLE_DIR, build_inventory, run_playbook
 
 
 def get_job(job_id: int, db: Session):
@@ -80,6 +87,87 @@ def create_job(data: AutomationJobCreate, db: Session) -> AutomationJobResponse:
     return AutomationJobResponse.model_validate(job)
 #!note: INTEGRATE ANSIBLE IN THE POST REQUEST
 #!note: create job server results notes
+
+def run_job(job_id: int, db: Session):
+    job = get_job(job_id, db)
+
+    if job.status != 'pending':
+        raise DocumentStateError
+
+    if not job.server_results:
+        raise ScenarioStateError
+
+    inventory = build_inventory([
+        result.server for result in job.server_results
+    ])
+
+    playbook = ANSIBLE_DIR / job.scenario.playbook_path
+
+    try:
+        now = datetime.now(timezone.utc)
+
+        job.status = 'running'
+        job.started_at = now
+
+        for server_result in job.server_results:
+            server_result.status = 'running'
+            server_result.started_at = now
+
+        db.commit()
+
+        result = run_playbook(playbook=str(playbook), inventory=inventory)
+
+        for server_result in job.server_results:
+            hostname = server_result.server.hostname
+
+            server_data = result['servers'].get(hostname)
+
+            if server_data is None:
+                server_result.status = 'failed'
+                server_result.stdout = ''
+                server_result.stderr = 'Ansible did not return a result for this host.'
+            else:
+                server_result.status = server_data['status']
+                server_result.stdout = server_data['stdout']
+                server_result.stderr = server_data['stderr']
+
+            server_result.finished_at = datetime.now(timezone.utc)
+
+        job.status = (
+            'completed' if result['status'] == 'successful' else 'failed'
+        )
+
+        job.finished_at = datetime.now(timezone.utc)
+
+        db.commit()
+        db.refresh(job)
+
+    except Exception:
+        db.rollback()
+
+        job = get_job(job_id, db)
+        job.status = 'failed'
+        job.finished_at = datetime.now(timezone.utc)
+
+        for server_result in job.server_results:
+            if server_result.status == 'running':
+                server_result.status = 'failed'
+                server_result.finished_at = datetime.now(timezone.utc)
+
+        db.commit()
+        raise
+
+    finally:
+        from pathlib import Path
+
+        Path(inventory).unlink(missing_ok=True)
+
+    return AutomationJobResponse.model_validate(job)
+
+
+
+
+
 
 
 

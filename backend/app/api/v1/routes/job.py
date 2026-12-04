@@ -5,7 +5,8 @@ from app.schemas.automation_jobs import AutomationJobCreate, AutomationJobRespon
 from app.services.job_service import (
     get_job as get_job_service,
     get_jobs as get_jobs_service,
-    create_job as create_job_service
+    create_job as create_job_service,
+    run_job as run_job_service
 )
 from app.core.database import get_db
 
@@ -22,3 +23,7 @@ def get_jobs(db: Session = Depends(get_db)) -> list[AutomationJobResponse]:
 @router.post('/', response_model=AutomationJobResponse)
 def create_job(data: AutomationJobCreate, db: Session = Depends(get_db)) -> AutomationJobResponse:
     return create_job_service(data, db)
+
+@router.post('/{job_id}/run', response_model=AutomationJobResponse)
+def run_job(job_id: int, db: Session = Depends(get_db)) -> AutomationJobResponse:
+    return run_job_service(job_id, db)

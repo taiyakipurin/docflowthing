@@ -1,6 +1,6 @@
 ---
 - name: Test ssh
-  hosts: test_servers
+  hosts: docflow_servers
   gather_facts: false
 
   tasks:

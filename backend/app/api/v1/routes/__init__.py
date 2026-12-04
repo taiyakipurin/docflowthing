@@ -4,6 +4,7 @@ from .auth import router as auth_router
 from .docs import router as doc_router
 from .server import router as server_router
 from .scenario import router as scenario_router
+from .job import router as automation_job_router
 
 __all__ = [
     'user_router',
@@ -11,5 +12,6 @@ __all__ = [
     'auth_router',
     'doc_router',
     'server_router',
-    'scenario_router'
+    'scenario_router',
+    'automation_job_router'
 ]
