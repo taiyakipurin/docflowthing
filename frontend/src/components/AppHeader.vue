@@ -1,35 +1,19 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
-import { getMe, logout } from '../api/auth'
-import type { UserResponse } from '../api/types'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
-
+import { currentUser, logout } from '../stores/auth'
 
 const router = useRouter()
-const user = ref<UserResponse | null>(null)
 const isMenuOpen = ref(false)
-
-onMounted(async () =>
-{
-    try
-    {
-        user.value = await getMe()
-    }
-    catch (error)
-    {
-        console.error('failed to load user:', error)
-        await router.replace({ name: 'login' })
-    }
-})
 
 const avatarInitials = computed(() =>
 {
-    if (!user.value)
+    if (!currentUser.value)
     {
         return '?'
     }
 
-    const name = user.value.full_name || user.value.username
+    const name = currentUser.value.full_name || currentUser.value.username
 
     return name
         .split(' ')
@@ -58,12 +42,9 @@ async function handleLogout()
     }
     finally
     {
-        await router.replace({name: 'login'})
+        await router.replace({ name: 'login' })
     }
-
 }
-
-
 </script>
 
 <template>
@@ -82,15 +63,15 @@ async function handleLogout()
             >
                 <div class="user-info">
                     <span class="user-name">
-                        {{ user?.full_name || user?.username || 'Loading...' }}
+                        {{ currentUser?.full_name || currentUser?.username || 'Loading...' }}
                     </span>
 
                     <span class="user-role">
                         {{
-                            !user
+                            !currentUser
                                 ? 'Loading...'
-                                : user.roles.length > 0
-                                    ? user.roles.map(role => role.name).join(', ')
+                                : currentUser.roles.length > 0
+                                    ? currentUser.roles.map(role => role.name).join(', ')
                                     : 'No roles assigned'
                         }}
                     </span>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { login } from '../api/auth'
+import { login } from '../stores/auth'
 
 const router = useRouter()
 

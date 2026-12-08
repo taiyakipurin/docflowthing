@@ -13,7 +13,11 @@ from app.core.exceptions import InvalidRefreshTokenError
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
 @router.post('/login', response_model=TokenResponse)
-def login(login_data: LoginRequest, response: Response, db: Session = Depends(get_db)):
+def login(
+    login_data: LoginRequest,
+    response: Response,
+    db: Session = Depends(get_db)
+):
     token_response, refresh_token = login_user(db, **login_data.model_dump())
 
     response.set_cookie(
@@ -53,7 +57,7 @@ def refresh(
     db: Session = Depends(get_db)
 ):
     if refresh_token is None:
-        return InvalidRefreshTokenError
+        raise InvalidRefreshTokenError
 
     token_response, new_refresh_token = refresh_user(refresh_token, db)
 

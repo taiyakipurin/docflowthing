@@ -1,9 +1,8 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { currentUser, initializeAuth, isInitialized } from '../stores/auth'
 
 import MainLayout from '../layouts/MainLayout.vue'
-
 import DocumentsView from '../views/DocumentsView.vue'
-
 import LoginView from '../views/LoginView.vue'
 
 const router = createRouter (
@@ -16,10 +15,12 @@ const router = createRouter (
             path: '/login',
             name: 'login',
             component: LoginView,
+            meta: { guestOnly: true }
         },
         {
             path: '/',
             component: MainLayout,
+            meta: { requiresAuth: true },
 
             children:
             [
@@ -67,6 +68,24 @@ const router = createRouter (
             ]
         },
     ]
+})
+
+router.beforeEach(async (to) =>
+{
+    if (!isInitialized.value)
+    {
+        await initializeAuth
+    }
+
+    if (to.meta.requiresAuth && !currentUser.value)
+    {
+        return { name: 'login' }
+    }
+
+    if (to.meta.guestOnly && currentUser.value)
+    {
+        return { name: 'documents' }
+    }
 })
 
 export default router

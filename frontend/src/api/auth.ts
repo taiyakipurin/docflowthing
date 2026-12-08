@@ -94,6 +94,23 @@ export async function logout(): Promise<void>
     {
         accessToken = null
     }
+}
 
+export async function refresh(): Promise<void>
+{
+    const response = await fetch('/api/v1/auth/refresh',
+    {
+        method: 'POST',
+        credentials: 'include'
+    })
 
+    if (!response.ok)
+    {
+        accessToken = null
+        throw new Error('Session expired')
+    }
+
+    const data: TokenResponse = await response.json()
+
+    accessToken = data.access_token
 }
