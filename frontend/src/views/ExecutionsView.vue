@@ -1,22 +1,26 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { getJobs } from '@/api/jobs'
+import type { AutomationJob } from '@/api/jobs'
 
 type ExecutionStatus =
     'QUEUED' |
     'RUNNING' |
     'SUCCESS' |
-    'PARTIAL_SUCCESS' |
-    'FAILED'
+    'FAILED' |
+    'CANCELLED'
 
 type ServerResultStatus =
     'SUCCESS' |
     'FAILED' |
-    'SKIPPED' |
-    'RUNNING'
+    'UNREACHABLE' |
+    'RUNNING' |
+    'QUEUED'
 
 interface ServerResult
 {
     hostname: string
+    ipAddress: string
     status: ServerResultStatus
     message: string
     duration: string
@@ -37,137 +41,155 @@ interface Execution
     logs: string[]
 }
 
-const executions = ref<Execution[]>([
-    {
-        id: 1,
-        number: 'EXEC-0001',
-        documentNumber: 'DOC-0001',
-        documentTitle: 'Обновление Nginx',
-        scenario: 'nginx_update',
-        initiator: 'Администратор',
-        startedAt: '05.11.2026 13:00',
-        finishedAt: '05.11.2026 13:02',
-        status: 'SUCCESS',
-        servers: [
-            {
-                hostname: 'web-01',
-                status: 'SUCCESS',
-                message: 'Nginx успешно обновлён.',
-                duration: '45 сек.'
-            },
-            {
-                hostname: 'web-02',
-                status: 'SUCCESS',
-                message: 'Nginx успешно обновлён.',
-                duration: '51 сек.'
-            }
-        ],
-        logs: [
-            '[13:00:01] Starting Ansible Runner',
-            '[13:00:02] Loading inventory',
-            '[13:00:05] Connecting to web-01',
-            '[13:00:32] Nginx package updated',
-            '[13:00:33] Connecting to web-02',
-            '[13:01:10] Nginx package updated',
-            '[13:02:00] Execution completed successfully'
-        ]
-    },
-    {
-        id: 2,
-        number: 'EXEC-0002',
-        documentNumber: 'DOC-0005',
-        documentTitle: 'Создание пользователя на сервере',
-        scenario: 'create_user',
-        initiator: 'Администратор',
-        startedAt: '05.11.2026 14:10',
-        finishedAt: '05.11.2026 14:11',
-        status: 'PARTIAL_SUCCESS',
-        servers: [
-            {
-                hostname: 'db-01',
-                status: 'SUCCESS',
-                message: 'Пользователь создан.',
-                duration: '32 сек.'
-            },
-            {
-                hostname: 'web-01',
-                status: 'FAILED',
-                message: 'Ошибка подключения по SSH.',
-                duration: '60 сек.'
-            }
-        ],
-        logs: [
-            '[14:10:01] Starting Ansible Runner',
-            '[14:10:04] Connecting to db-01',
-            '[14:10:20] User created successfully',
-            '[14:10:21] Connecting to web-01',
-            '[14:11:00] SSH connection failed',
-            '[14:11:02] Execution finished with errors'
-        ]
-    },
-    {
-        id: 3,
-        number: 'EXEC-0003',
-        documentNumber: 'DOC-0006',
-        documentTitle: 'Обновление системных пакетов',
-        scenario: 'package_update',
-        initiator: 'Администратор',
-        startedAt: '05.11.2026 15:30',
-        finishedAt: null,
-        status: 'RUNNING',
-        servers: [
-            {
-                hostname: 'web-01',
-                status: 'SUCCESS',
-                message: 'Обновление завершено.',
-                duration: '48 сек.'
-            },
-            {
-                hostname: 'db-01',
-                status: 'RUNNING',
-                message: 'Выполняется обновление пакетов.',
-                duration: '—'
-            }
-        ],
-        logs: [
-            '[15:30:01] Starting Ansible Runner',
-            '[15:30:05] Connecting to web-01',
-            '[15:30:53] Package update completed',
-            '[15:30:54] Connecting to db-01',
-            '[15:31:10] Installing packages...'
-        ]
-    },
-    {
-        id: 4,
-        number: 'EXEC-0004',
-        documentNumber: 'DOC-0008',
-        documentTitle: 'Установка Nginx',
-        scenario: 'nginx_install',
-        initiator: 'Администратор',
-        startedAt: '04.11.2026 16:00',
-        finishedAt: '04.11.2026 16:01',
-        status: 'FAILED',
-        servers: [
-            {
-                hostname: 'app-01',
-                status: 'FAILED',
-                message: 'Не удалось установить пакет Nginx.',
-                duration: '38 сек.'
-            }
-        ],
-        logs: [
-            '[16:00:01] Starting Ansible Runner',
-            '[16:00:05] Connecting to app-01',
-            '[16:00:20] Installing nginx',
-            '[16:00:38] Package installation failed',
-            '[16:01:00] Execution failed'
-        ]
-    }
-])
+const executions = ref<Execution[]>([])
 
 const searchQuery = ref('')
 const selectedStatus = ref('')
-const selectedExecutionId = ref<number | null>(1)
+const selectedExecutionId = ref<number | null>(null)
+
+const isLoading = ref(false)
+const errorMessage = ref<string | null>(null)
+
+function formatDate(value: string | null): string
+{
+    if (!value)
+    {
+        return '—'
+    }
+
+    return new Date(value).toLocaleString('ru-RU')
+}
+
+function formatDuration(
+    startedAt: string | null,
+    finishedAt: string | null
+): string
+{
+    if (!startedAt || !finishedAt)
+    {
+        return '—'
+    }
+
+    const start = new Date(startedAt).getTime()
+    const finish = new Date(finishedAt).getTime()
+
+    const seconds = Math.round((finish - start) / 1000)
+
+    return `${seconds} сек.`
+}
+
+function mapExecutionStatus(status: AutomationJob['status']): ExecutionStatus
+{
+    const statuses: Record<AutomationJob['status'], ExecutionStatus> = {
+        pending: 'QUEUED',
+        running: 'RUNNING',
+        completed: 'SUCCESS',
+        failed: 'FAILED',
+        cancelled: 'CANCELLED'
+    }
+
+    return statuses[status]
+}
+
+function mapServerStatus(
+    status: AutomationJob['server_results'][number]['status']
+): ServerResultStatus
+{
+    const statuses: Record<
+        AutomationJob['server_results'][number]['status'],
+        ServerResultStatus
+    > = {
+        pending: 'QUEUED',
+        running: 'RUNNING',
+        success: 'SUCCESS',
+        failed: 'FAILED',
+        unreachable: 'UNREACHABLE'
+    }
+
+    return statuses[status]
+}
+
+function mapJob(job: AutomationJob): Execution
+{
+    const servers: ServerResult[] = job.server_results.map(result =>
+    {
+        return {
+            hostname: result.server.hostname,
+            ipAddress: result.server.ip_address,
+            status: mapServerStatus(result.status),
+            message: result.stderr || result.stdout || 'Нет вывода',
+            duration: formatDuration(
+                result.started_at,
+                result.finished_at
+            )
+        }
+    })
+
+    const logs: string[] = []
+
+    for (const result of job.server_results)
+    {
+        if (result.stdout)
+        {
+            logs.push(`[${result.server.hostname}] STDOUT`)
+            logs.push(result.stdout)
+        }
+
+        if (result.stderr)
+        {
+            logs.push(`[${result.server.hostname}] STDERR`)
+            logs.push(result.stderr)
+        }
+    }
+
+    return {
+        id: job.id,
+        number: `JOB-${String(job.id).padStart(4, '0')}`,
+        documentNumber: `DOC-${job.document_id}`,
+        documentTitle: `Документ №${job.document_id}`,
+        scenario: `Сценарий №${job.scenario_id}`,
+        initiator: `Пользователь №${job.launched_by}`,
+        startedAt: formatDate(job.started_at),
+        finishedAt: job.finished_at
+            ? formatDate(job.finished_at)
+            : null,
+        status: mapExecutionStatus(job.status),
+        servers,
+        logs
+    }
+}
+
+async function loadJobs()
+{
+    isLoading.value = true
+    errorMessage.value = null
+
+    try
+    {
+        const jobs = await getJobs()
+
+        executions.value = jobs.map(mapJob)
+
+        if (
+            !executions.value.some(
+                execution => execution.id === selectedExecutionId.value
+            )
+        )
+        {
+            selectedExecutionId.value = executions.value[0]?.id ?? null
+        }
+    }
+    catch (error)
+    {
+        errorMessage.value = error instanceof Error
+            ? error.message
+            : 'Не удалось загрузить задания'
+    }
+    finally
+    {
+        isLoading.value = false
+    }
+}
 
 const filteredExecutions = computed(() =>
 {
@@ -201,30 +223,33 @@ function selectExecution(id: number)
     selectedExecutionId.value = id
 }
 
-function getExecutionStatusLabel(status: ExecutionStatus)
+function getExecutionStatusLabel(status: ExecutionStatus): string
 {
     const labels: Record<ExecutionStatus, string> = {
         QUEUED: 'В очереди',
         RUNNING: 'Выполняется',
         SUCCESS: 'Успешно',
-        PARTIAL_SUCCESS: 'Частично выполнено',
-        FAILED: 'Ошибка'
+        FAILED: 'Ошибка',
+        CANCELLED: 'Отменено'
     }
 
     return labels[status]
 }
 
-function getServerStatusLabel(status: ServerResultStatus)
+function getServerStatusLabel(status: ServerResultStatus): string
 {
     const labels: Record<ServerResultStatus, string> = {
+        QUEUED: 'В очереди',
+        RUNNING: 'Выполняется',
         SUCCESS: 'Успешно',
         FAILED: 'Ошибка',
-        SKIPPED: 'Пропущено',
-        RUNNING: 'Выполняется'
+        UNREACHABLE: 'Недоступен'
     }
 
     return labels[status]
 }
+
+onMounted(loadJobs)
 </script>
 
 <template>
@@ -248,10 +273,18 @@ function getServerStatusLabel(status: ServerResultStatus)
                 <option value="QUEUED">В очереди</option>
                 <option value="RUNNING">Выполняется</option>
                 <option value="SUCCESS">Успешно</option>
-                <option value="PARTIAL_SUCCESS">Частично выполнено</option>
                 <option value="FAILED">Ошибка</option>
+                <option value="CANCELLED">Отменено</option>
             </select>
         </section>
+
+        <div v-if="isLoading" class="empty-state">
+            Загрузка заданий...
+        </div>
+
+        <div v-else-if="errorMessage" class="empty-state">
+            {{ errorMessage }}
+        </div>
 
         <div class="execution-layout">
             <section class="execution-list-section">
@@ -349,6 +382,7 @@ function getServerStatusLabel(status: ServerResultStatus)
                                 <thead>
                                     <tr>
                                         <th>Сервер</th>
+                                        <th>IP-адрес</th>
                                         <th>Результат</th>
                                         <th>Время</th>
                                         <th>Описание</th>
@@ -361,6 +395,7 @@ function getServerStatusLabel(status: ServerResultStatus)
                                         :key="server.hostname"
                                     >
                                         <td>{{ server.hostname }}</td>
+                                        <td>{{ server.ipAddress }}</td>
                                         <td>
                                             {{ getServerStatusLabel(server.status) }}
                                         </td>

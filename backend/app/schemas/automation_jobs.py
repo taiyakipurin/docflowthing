@@ -2,6 +2,8 @@ from enum import StrEnum
 from datetime import datetime
 from pydantic import BaseModel, ConfigDict
 
+from app.schemas.job_server_result import JobServerResultResponse
+
 class AutomationJobStatus(StrEnum):
     PENDING = 'pending'
     RUNNING = 'running'
@@ -24,5 +26,7 @@ class AutomationJobResponse(BaseModel):
     started_at: datetime | None
     finished_at: datetime | None
     created_at: datetime
+
+    server_results: list[JobServerResultResponse]
 
 

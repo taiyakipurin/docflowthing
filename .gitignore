@@ -37,3 +37,4 @@ dist-ssr
 
 backend/ansible/ssh
 backend/ansible/artifacts
+backend/ansible/inventory/generated

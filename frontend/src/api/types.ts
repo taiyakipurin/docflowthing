@@ -82,3 +82,34 @@ export interface ServerUpdate
     description?: string | null
     status?: string
 }
+
+
+export interface AutomationJob
+{
+    id: number
+    scenario_id: number
+    document_id: number
+    launched_by: number
+    status: 'pending' | 'running' | 'completed' | 'failed' | 'cancelled'
+    started_at: string | null
+    finished_at: string | null
+    created_at: string
+}
+
+export interface AutomationJobCreate
+{
+    scenario_id: number
+    document_id: number
+}
+
+export interface JobServerResult
+{
+    id: number
+    job_id: number
+    server_id: number
+    status: 'pending' | 'running' | 'success' | 'failed' | 'unreachable'
+    stdout: string | null
+    stderr: string | null
+    started_at: string | null
+    finished_at: string | null
+}
