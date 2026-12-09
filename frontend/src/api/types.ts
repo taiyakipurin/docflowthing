@@ -112,4 +112,35 @@ export interface JobServerResult
     stderr: string | null
     started_at: string | null
     finished_at: string | null
+    server: ServerSummary
+}
+
+export interface ServerSummary
+{
+    id: number
+    hostname: string
+    ip_address: string
+}
+
+export interface AutomationScenario
+{
+    id: number
+    name: string
+    description: string
+    playbook_path: string
+    is_active: boolean
+    created_at: string
+}
+
+export interface Document
+{
+    id: number
+    author_id: number
+    title: string
+    description: string | null
+    justification: string | null
+    status: 'draft' | 'submitted' | 'approved' | 'rejected'
+    created_at: string
+    updated_at: string | null
+    author_name: string
 }

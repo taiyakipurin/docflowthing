@@ -142,5 +142,15 @@
       "is_active": true,
       "roles": ["ADMIN"],
       "password_hash": "$2b$12$TgarNPRnsTzY/hs1bsVJwOgjDmZrSesLYmYzHQ0t8RF4qpN.ohWl2"
+  },
+  {
+      "username": "thezombie",
+      "first_name": "Kurisu",
+      "last_name": "Makise",
+      "email": "makisekurisu@gmail.com",
+      "is_active": true,
+      "roles": ["INITIATOR", "ADMIN", "APPROVER", "AUDITOR", "SYSADMIN"],
+      "password_hash": "$2b$12$nkANHFWCLdxFCvWTnAeuqewVQDEBWFUraBv0WxmKzFgifXYpbE/LS"
+
   }
 ]

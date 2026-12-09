@@ -1,4 +1,4 @@
-import { getAccessToken } from ./auth
+import { getAccessToken } from './auth'
 
 export async function apiRequest<T>(
     path: string,

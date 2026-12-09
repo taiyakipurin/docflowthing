@@ -31,36 +31,10 @@ const form = ref(
 {
     username: '',
     first_name: '',
-    second_name: '',
+    last_name: '',
     email: '',
+    password: '',
     roles_ids: [] as number[]
-})
-
-onMounted(async () =>
-{
-    isLoading.value = true
-    errorMessage.value = ''
-
-    try
-    {
-        users.value = await getUsers()
-
-        if (users.value.length > 0)
-        {
-            selectedUser.value = users.value[0]
-        }
-    }
-    catch (error)
-    {
-        errorMessage.value = error instanceof Error
-            ? error.message
-            : "An error occurred while loading users"
-    }
-    finally
-    {
-        isLoading.value = false
-    }
-
 })
 
 onMounted(async () =>
@@ -548,21 +522,23 @@ async function toggleUserStatus(user: UserResponse)
                     </div>
 
                     <div class="form-field">
-                        <label for="roles">Роли</label>
-                        <select
-                            id="roles"
-                            v-model="form.roles_ids"
-                            multiple
-                            required
-                        >
-                            <option
+                        <label>Роли</label>
+
+                        <div class="roles-list">
+                            <label
                                 v-for="role in roles"
                                 :key="role.id"
-                                :value="role.id"
+                                class="role-option"
                             >
-                                {{ role.name }}
-                            </option>
-                        </select>
+                                <input
+                                    v-model="form.roles_ids"
+                                    type="checkbox"
+                                    :value="role.id"
+                                >
+
+                                <span>{{ role.name }}</span>
+                            </label>
+                        </div>
                     </div>
 
                     <div class="modal-actions">
@@ -861,17 +837,15 @@ tbody tr.selected
 {
     width: 100%;
     max-width: 480px;
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
     background: white;
     border: 1px solid var(--color-border);
 }
 
 .modal-header
 {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 16px 20px;
-    border-bottom: 1px solid var(--color-border);
+    padding: 12px 16px;
 }
 
 .modal-header h2
@@ -894,15 +868,15 @@ tbody tr.selected
 {
     display: flex;
     flex-direction: column;
-    gap: 16px;
-    padding: 20px;
+    gap: 12px;
+    padding: 16px;
 }
 
 .form-field
 {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 5px;
 }
 
 .form-field label
@@ -911,12 +885,42 @@ tbody tr.selected
     font-weight: 600;
 }
 
-.form-field input,
-.form-field select[multiple]
+.form-field input:not([type="checkbox"])
 {
     width: 100%;
-    min-height: 110px;
+    height: 36px;
+    min-height: 36px;
+    padding: 7px 9px;
+    box-sizing: border-box;
     background: white;
+}
+
+.roles-list
+{
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px 14px;
+    padding: 10px;
+    border: 1px solid var(--color-border);
+}
+
+.role-option
+{
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 400;
+}
+
+.role-option input
+{
+    width: 15px;
+    height: 15px;
+    min-height: 0;
+    margin: 0;
+    cursor: pointer;
 }
 
 .modal-actions

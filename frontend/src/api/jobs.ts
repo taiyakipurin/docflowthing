@@ -30,3 +30,12 @@ export async function runJob(jobId: number): Promise<AutomationJob>
         method: 'POST'
     })
 }
+
+export async function getJobResults(
+    jobId: number
+): Promise<JobServerResult[]>
+{
+    return apiRequest<JobServerResult[]>(
+        `/automation-job/${jobId}/results`
+    )
+}

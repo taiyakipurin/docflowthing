@@ -164,7 +164,10 @@ def run_job(job_id: int, db: Session):
 
     return AutomationJobResponse.model_validate(job)
 
+def get_job_results(job_id: int, db: Session):
+    job = get_job(job_id, db)
 
+    return job.server_results
 
 
 

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { getDocuments, type Document } from '../api/document'
+import { getDocuments } from '../api/document'
+import type { Document } from '../api/types'
 
 const router = useRouter()
 

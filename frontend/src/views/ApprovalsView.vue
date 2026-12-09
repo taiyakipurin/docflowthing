@@ -3,10 +3,9 @@ import { computed, ref, onMounted } from 'vue'
 import {
     getDocuments,
     approveDocumentRequest,
-    rejectDocumentRequest,
-    type Document
+    rejectDocumentRequest
 } from '../api/document'
-
+import type { Document } from '../api/types'
 
 const documents = ref<Document[]>([])
 const isLoading = ref(false)

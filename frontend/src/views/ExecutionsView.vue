@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { getJobs } from '@/api/jobs'
-import type { AutomationJob } from '@/api/jobs'
+import { computed, onMounted, ref, onUnmounted } from 'vue'
+import { getJobs, getJobResults, createJob, runJob } from '../api/jobs'
+import { getDocuments } from '../api/document'
+import { getScenarios } from '../api/scenario'
+import type { AutomationJob, JobServerResult, AutomationScenario, Document } from '../api/types'
 
 type ExecutionStatus =
     'QUEUED' |
@@ -9,22 +11,6 @@ type ExecutionStatus =
     'SUCCESS' |
     'FAILED' |
     'CANCELLED'
-
-type ServerResultStatus =
-    'SUCCESS' |
-    'FAILED' |
-    'UNREACHABLE' |
-    'RUNNING' |
-    'QUEUED'
-
-interface ServerResult
-{
-    hostname: string
-    ipAddress: string
-    status: ServerResultStatus
-    message: string
-    duration: string
-}
 
 interface Execution
 {
@@ -37,18 +23,112 @@ interface Execution
     startedAt: string
     finishedAt: string | null
     status: ExecutionStatus
-    servers: ServerResult[]
-    logs: string[]
 }
 
 const executions = ref<Execution[]>([])
+const serverResults = ref<JobServerResult[]>([])
 
 const searchQuery = ref('')
 const selectedStatus = ref('')
 const selectedExecutionId = ref<number | null>(null)
 
 const isLoading = ref(false)
+const isResultsLoading = ref(false)
 const errorMessage = ref<string | null>(null)
+const resultsError = ref<string | null>(null)
+
+const availableDocuments = ref<Document[]>([])
+
+const scenarios = ref<AutomationScenario[]>([])
+const selectedScenarioId = ref<number | null>(null)
+
+const isLaunching = ref<number | null>(null)
+const launchError = ref<string | null>(null)
+const launchSuccess = ref<string | null>(null)
+
+let isRefreshing = false
+let refreshTimer: ReturnType<typeof setInterval> | null = null
+
+async function loadLaunchData()
+{
+    try
+    {
+        const [documents, scenarioList] = await Promise.all([
+            getDocuments(),
+            getScenarios()
+        ])
+
+        availableDocuments.value = documents.filter(
+            document => document.status === 'approved'
+        )
+
+        scenarios.value = scenarioList.filter(
+            scenario => scenario.is_active
+        )
+
+        if (selectedScenarioId.value === null)
+        {
+            selectedScenarioId.value = scenarios.value[0]?.id ?? null
+        }
+    }
+    catch (error)
+    {
+        launchError.value = error instanceof Error
+            ? error.message
+            : 'Не удалось загрузить документы и сценарии'
+    }
+}
+
+async function launchDocument(documentId: number)
+{
+    if (selectedScenarioId.value === null)
+    {
+        launchError.value = 'Выберите сценарий автоматизации'
+        return
+    }
+
+    isLaunching.value = documentId
+    launchError.value = null
+    launchSuccess.value = null
+
+    try
+    {
+        const job = await createJob({
+            document_id: documentId,
+            scenario_id: selectedScenarioId.value
+        })
+
+        selectedExecutionId.value = job.id
+
+        await refreshData()
+
+        const result = await runJob(job.id)
+
+        await refreshData()
+
+        if (result.status === 'completed')
+        {
+            launchSuccess.value = `Работа ${job.id} успешно завершена.`
+        }
+        else
+        {
+            launchError.value =
+                `Работа ${job.id} завершилась со статусом: ${result.status}`
+        }
+    }
+    catch (error)
+    {
+        launchError.value = error instanceof Error
+            ? error.message
+            : 'Не удалось запустить работу'
+
+        await refreshData()
+    }
+    finally
+    {
+        isLaunching.value = null
+    }
+}
 
 function formatDate(value: string | null): string
 {
@@ -60,25 +140,9 @@ function formatDate(value: string | null): string
     return new Date(value).toLocaleString('ru-RU')
 }
 
-function formatDuration(
-    startedAt: string | null,
-    finishedAt: string | null
-): string
-{
-    if (!startedAt || !finishedAt)
-    {
-        return '—'
-    }
-
-    const start = new Date(startedAt).getTime()
-    const finish = new Date(finishedAt).getTime()
-
-    const seconds = Math.round((finish - start) / 1000)
-
-    return `${seconds} сек.`
-}
-
-function mapExecutionStatus(status: AutomationJob['status']): ExecutionStatus
+function mapExecutionStatus(
+    status: AutomationJob['status']
+): ExecutionStatus
 {
     const statuses: Record<AutomationJob['status'], ExecutionStatus> = {
         pending: 'QUEUED',
@@ -91,57 +155,8 @@ function mapExecutionStatus(status: AutomationJob['status']): ExecutionStatus
     return statuses[status]
 }
 
-function mapServerStatus(
-    status: AutomationJob['server_results'][number]['status']
-): ServerResultStatus
-{
-    const statuses: Record<
-        AutomationJob['server_results'][number]['status'],
-        ServerResultStatus
-    > = {
-        pending: 'QUEUED',
-        running: 'RUNNING',
-        success: 'SUCCESS',
-        failed: 'FAILED',
-        unreachable: 'UNREACHABLE'
-    }
-
-    return statuses[status]
-}
-
 function mapJob(job: AutomationJob): Execution
 {
-    const servers: ServerResult[] = job.server_results.map(result =>
-    {
-        return {
-            hostname: result.server.hostname,
-            ipAddress: result.server.ip_address,
-            status: mapServerStatus(result.status),
-            message: result.stderr || result.stdout || 'Нет вывода',
-            duration: formatDuration(
-                result.started_at,
-                result.finished_at
-            )
-        }
-    })
-
-    const logs: string[] = []
-
-    for (const result of job.server_results)
-    {
-        if (result.stdout)
-        {
-            logs.push(`[${result.server.hostname}] STDOUT`)
-            logs.push(result.stdout)
-        }
-
-        if (result.stderr)
-        {
-            logs.push(`[${result.server.hostname}] STDERR`)
-            logs.push(result.stderr)
-        }
-    }
-
     return {
         id: job.id,
         number: `JOB-${String(job.id).padStart(4, '0')}`,
@@ -153,9 +168,44 @@ function mapJob(job: AutomationJob): Execution
         finishedAt: job.finished_at
             ? formatDate(job.finished_at)
             : null,
-        status: mapExecutionStatus(job.status),
-        servers,
-        logs
+        status: mapExecutionStatus(job.status)
+    }
+}
+
+async function loadJobResults(jobId: number, showLoading = true)
+{
+    if (showLoading)
+    {
+        isResultsLoading.value = true
+        serverResults.value = []
+    }
+
+    resultsError.value = null
+
+    try
+    {
+        const results = await getJobResults(jobId)
+
+        if (selectedExecutionId.value === jobId)
+        {
+            serverResults.value = results
+        }
+    }
+    catch (error)
+    {
+        if (selectedExecutionId.value === jobId)
+        {
+            resultsError.value = error instanceof Error
+                ? error.message
+                : 'Не удалось загрузить результаты выполнения'
+        }
+    }
+    finally
+    {
+        if (showLoading && selectedExecutionId.value === jobId)
+        {
+            isResultsLoading.value = false
+        }
     }
 }
 
@@ -178,6 +228,11 @@ async function loadJobs()
         {
             selectedExecutionId.value = executions.value[0]?.id ?? null
         }
+
+        if (selectedExecutionId.value !== null)
+        {
+            await loadJobResults(selectedExecutionId.value)
+        }
     }
     catch (error)
     {
@@ -188,6 +243,48 @@ async function loadJobs()
     finally
     {
         isLoading.value = false
+    }
+}
+
+async function refreshData()
+{
+    if (isRefreshing)
+    {
+        return
+    }
+
+    isRefreshing = true
+
+    try
+    {
+        const jobs = await getJobs()
+
+        executions.value = jobs.map(mapJob)
+
+        if (
+            !executions.value.some(
+                execution => execution.id === selectedExecutionId.value
+            )
+        )
+        {
+            selectedExecutionId.value = executions.value[0]?.id ?? null
+        }
+
+        if (selectedExecutionId.value !== null)
+        {
+            await loadJobResults(
+                selectedExecutionId.value,
+                false
+            )
+        }
+    }
+    catch (error)
+    {
+        console.error('Failed to refresh executions:', error)
+    }
+    finally
+    {
+        isRefreshing = false
     }
 }
 
@@ -218,9 +315,10 @@ const selectedExecution = computed(() =>
     ) ?? null
 })
 
-function selectExecution(id: number)
+async function selectExecution(id: number)
 {
     selectedExecutionId.value = id
+    await loadJobResults(id)
 }
 
 function getExecutionStatusLabel(status: ExecutionStatus): string
@@ -236,20 +334,38 @@ function getExecutionStatusLabel(status: ExecutionStatus): string
     return labels[status]
 }
 
-function getServerStatusLabel(status: ServerResultStatus): string
+function getServerResultStatusLabel(
+    status: JobServerResult['status']
+): string
 {
-    const labels: Record<ServerResultStatus, string> = {
-        QUEUED: 'В очереди',
-        RUNNING: 'Выполняется',
-        SUCCESS: 'Успешно',
-        FAILED: 'Ошибка',
-        UNREACHABLE: 'Недоступен'
+    const labels: Record<JobServerResult['status'], string> = {
+        pending: 'В ожидании',
+        running: 'Выполняется',
+        success: 'Успешно',
+        failed: 'Ошибка',
+        unreachable: 'Недоступен'
     }
 
     return labels[status]
 }
 
-onMounted(loadJobs)
+onMounted(async () =>
+{
+    await Promise.all([
+        loadJobs(),
+        loadLaunchData()
+    ])
+
+    refreshTimer = setInterval(refreshData, 5000)
+})
+
+onUnmounted(() =>
+{
+    if (refreshTimer !== null)
+    {
+        clearInterval(refreshTimer)
+    }
+})
 </script>
 
 <template>
@@ -285,6 +401,105 @@ onMounted(loadJobs)
         <div v-else-if="errorMessage" class="empty-state">
             {{ errorMessage }}
         </div>
+
+        <section class="launch-section">
+            <div class="section-heading">
+                <h2>Доступные документы</h2>
+                <span>{{ availableDocuments.length }} документов</span>
+            </div>
+
+            <div class="launch-controls">
+                <label for="scenario-select">
+                    Сценарий автоматизации
+                </label>
+
+                <select
+                    id="scenario-select"
+                    v-model.number="selectedScenarioId"
+                >
+                    <option :value="null" disabled>
+                        Выберите сценарий
+                    </option>
+
+                    <option
+                        v-for="scenario in scenarios"
+                        :key="scenario.id"
+                        :value="scenario.id"
+                    >
+                        {{ scenario.name }}
+                    </option>
+                </select>
+            </div>
+
+            <div v-if="launchError" class="launch-message error">
+                {{ launchError }}
+            </div>
+
+            <div v-if="launchSuccess" class="launch-message success">
+                {{ launchSuccess }}
+            </div>
+
+            <table>
+                <thead>
+                    <tr>
+                        <th>Документ</th>
+                        <th>Автор</th>
+                        <th>Дата создания</th>
+                        <th>Действие</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    <tr v-if="!availableDocuments.length">
+                        <td colspan="4" class="empty-state">
+                            Нет утверждённых документов для запуска.
+                        </td>
+                    </tr>
+
+                    <tr
+                        v-for="document in availableDocuments"
+                        :key="document.id"
+                    >
+                        <td>
+                            <strong>{{ document.title }}</strong>
+                            <div class="document-number">
+                                DOC-{{ document.id }}
+                            </div>
+                        </td>
+
+                        <td>{{ document.author_name }}</td>
+
+                        <td>
+                            {{ formatDate(document.created_at) }}
+                        </td>
+
+                        <td>
+                            <button
+                                type="button"
+                                :disabled="
+                                    selectedScenarioId === null ||
+                                    isLaunching !== null
+                                "
+                                @click="launchDocument(document.id)"
+                            >
+                                {{
+                                    isLaunching === document.id
+                                        ? 'Выполнение...'
+                                        : 'Запустить'
+                                }}
+                            </button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <div
+                v-if="!scenarios.length"
+                class="empty-state"
+            >
+                Нет активных сценариев автоматизации.
+            </div>
+        </section>
 
         <div class="execution-layout">
             <section class="execution-list-section">
@@ -390,17 +605,37 @@ onMounted(loadJobs)
                                 </thead>
 
                                 <tbody>
-                                    <tr
-                                        v-for="server in selectedExecution.servers"
-                                        :key="server.hostname"
-                                    >
-                                        <td>{{ server.hostname }}</td>
-                                        <td>{{ server.ipAddress }}</td>
-                                        <td>
-                                            {{ getServerStatusLabel(server.status) }}
+                                    <tr v-if="isResultsLoading">
+                                        <td colspan="5" class="empty-state">
+                                            Загрузка результатов...
                                         </td>
-                                        <td>{{ server.duration }}</td>
-                                        <td>{{ server.message }}</td>
+                                    </tr>
+
+                                    <tr v-else-if="resultsError">
+                                        <td colspan="5" class="empty-state">
+                                            {{ resultsError }}
+                                        </td>
+                                    </tr>
+
+                                    <tr v-else-if="!serverResults.length">
+                                        <td colspan="5" class="empty-state">
+                                            Результаты выполнения отсутствуют.
+                                        </td>
+                                    </tr>
+
+                                    <tr
+                                        v-for="result in serverResults"
+                                        :key="result.id"
+                                    >
+                                        <td>{{ result.server.hostname }}</td>
+                                        <td>{{ result.server.ip_address }}</td>
+                                        <td>{{ getServerResultStatusLabel(result.status) }}</td>
+                                        <td>
+                                            {{ formatDate(result.finished_at ?? result.started_at) }}
+                                        </td>
+                                        <td>
+                                            {{ result.stderr || '—' }}
+                                        </td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -410,12 +645,36 @@ onMounted(loadJobs)
                             <h3>Журнал выполнения</h3>
 
                             <div class="log-container">
+                                <div v-if="isResultsLoading">
+                                    Загрузка журнала...
+                                </div>
+
+                                <div v-else-if="resultsError">
+                                    {{ resultsError }}
+                                </div>
+
+                                <div v-else-if="!serverResults.length">
+                                    Журнал выполнения отсутствует.
+                                </div>
+
                                 <div
-                                    v-for="(log, index) in selectedExecution.logs"
-                                    :key="index"
+                                    v-for="result in serverResults"
+                                    :key="result.id"
                                     class="log-line"
                                 >
-                                    {{ log }}
+                                    <strong>{{ result.server.hostname }}</strong>
+
+                                    <div v-if="result.stdout">
+                                        {{ result.stdout }}
+                                    </div>
+
+                                    <div v-if="result.stderr">
+                                        {{ result.stderr }}
+                                    </div>
+
+                                    <div v-if="!result.stdout && !result.stderr">
+                                        Вывод отсутствует.
+                                    </div>
                                 </div>
                             </div>
                         </section>
@@ -697,5 +956,70 @@ th
     min-height: 500px;
     align-items: center;
     justify-content: center;
+}
+
+.launch-section
+{
+    margin-bottom: 24px;
+    background: white;
+    border: 1px solid var(--color-border);
+}
+
+.launch-controls
+{
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    padding: 16px;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.launch-controls label
+{
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.launch-controls select
+{
+    min-width: 250px;
+    background: white;
+}
+
+.launch-section button
+{
+    padding: 8px 14px;
+    border: 1px solid var(--color-border);
+    background: white;
+    cursor: pointer;
+}
+
+.launch-section button:disabled
+{
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.document-number
+{
+    margin-top: 5px;
+    color: var(--color-muted);
+    font-size: 12px;
+}
+
+.launch-message
+{
+    padding: 12px 16px;
+    font-size: 13px;
+}
+
+.launch-message.error
+{
+    color: #a12b2b;
+}
+
+.launch-message.success
+{
+    color: #26733b;
 }
 </style>

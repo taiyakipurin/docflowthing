@@ -1,17 +1,6 @@
 import { getAccessToken } from './auth'
 
-export interface Document
-{
-    id: number
-    author_id: number
-    title: string
-    description: string | null
-    justification: string | null
-    status: 'draft' | 'submitted' | 'approved' | 'rejected'
-    created_at: string
-    updated_at: string | null
-    author_name: string
-}
+
 
 export async function getDocuments(): Promise<Document[]>
 {
