@@ -32,6 +32,8 @@ class ServerNotFoundError(AppException):
     pass
 class ServerAccessDeniedError(AppException):
     pass
+class ServerSelectionError(AppException):
+    pass
 
 #scenarios
 class ScenarioNotFoundError(AppException):

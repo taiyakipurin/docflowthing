@@ -12,6 +12,7 @@ from app.core.exceptions import (
     DocumentAccessDeniedError,
     ServerNotFoundError,
     ServerAccessDeniedError,
+    ServerSelectionError,
     ScenarioNotFoundError
 )
 
@@ -27,6 +28,7 @@ from app.core.handlers import (
     document_access_denied_error_handler,
     server_not_found_handler,
     server_access_denied_handler,
+    server_selection_error_handler,
     scenario_not_found_handler
 )
 
@@ -54,6 +56,7 @@ def create_app():
     app.add_exception_handler(DocumentAccessDeniedError, document_access_denied_error_handler)
     app.add_exception_handler(ServerNotFoundError, server_not_found_handler)
     app.add_exception_handler(ServerAccessDeniedError, server_access_denied_handler)
+    app.add_exception_handler(ServerSelectionError, server_selection_error_handler)
     app.add_exception_handler(ScenarioNotFoundError, scenario_not_found_handler)
 
     api_v1 = APIRouter(prefix="/api/v1")

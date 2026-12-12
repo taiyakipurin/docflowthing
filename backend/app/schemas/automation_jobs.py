@@ -14,6 +14,7 @@ class AutomationJobStatus(StrEnum):
 class AutomationJobCreate(BaseModel):
     scenario_id: int
     document_id: int
+    server_ids: list[int] | None = None
 
 class AutomationJobResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -26,7 +27,4 @@ class AutomationJobResponse(BaseModel):
     started_at: datetime | None
     finished_at: datetime | None
     created_at: datetime
-
-    server_results: list[JobServerResultResponse]
-
 

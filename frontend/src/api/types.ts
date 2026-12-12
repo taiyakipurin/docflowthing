@@ -49,8 +49,8 @@ export interface ServerResponse
     os?: string | null
     os_version?: string | null
     environment?: string | null
-    cpu?: int | null
-    ram?: int | null
+    cpu?: number | null
+    ram?: number | null
     description?: string | null
     status: string
     created_at: string
@@ -98,6 +98,7 @@ export interface AutomationJob
 
 export interface AutomationJobCreate
 {
+    server_ids?: number[] | null
     scenario_id: number
     document_id: number
 }

@@ -1,0 +1,23 @@
+---
+- name: Install Nginx
+  hosts: docflow_servers
+  gather_facts: true
+
+  tasks:
+  - name: Update apt cache
+    ansible.builtin.apt:
+      update_cache: yes
+    become: true
+
+  - name: Install Nginx
+    ansible.builtin.apt:
+      name: nginx
+      state: present
+    become: true
+
+  - name: Enable and start Nginx service
+    ansible.builtin.service:
+      name: nginx
+      state: started
+      enabled: yes
+    become: true

@@ -2,31 +2,31 @@
     {
         "name": "Установка Nginx",
         "description": "Установка и базовая настройка веб-сервера Nginx.",
-        "playbook_path": "ansible/playbooks/install_nginx.yml",
+        "playbook_path": "project/playbooks/install_nginx.yml",
         "is_active": true
     },
     {
         "name": "Обновление пакетов",
         "description": "Обновление установленных пакетов операционной системы.",
-        "playbook_path": "ansible/playbooks/update_packages.yml",
+        "playbook_path": "project/playbooks/update_packages.yml",
         "is_active": true
     },
     {
         "name": "Создание пользователя",
         "description": "Создание системной учётной записи на сервере.",
-        "playbook_path": "ansible/playbooks/create_user.yml",
+        "playbook_path": "project/playbooks/create_user.yml",
         "is_active": true
     },
        {
         "name": "Настройка системы мониторинга",
         "description": "Установка и настройка компонентов мониторинга серверной инфраструктуры.",
-        "playbook_path": "ansible/playbooks/setup_monitoring.yml",
+        "playbook_path": "project/playbooks/setup_monitoring.yml",
         "is_active": true
     },
     {
         "name": "Обслуживание PostgreSQL",
         "description": "Выполнение операций технического обслуживания PostgreSQL.",
-        "playbook_path": "ansible/playbooks/maintenance_postgresql.yml",
+        "playbook_path": "project/playbooks/maintenance_postgresql.yml",
         "is_active": true
     }
 ]

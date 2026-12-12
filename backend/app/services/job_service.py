@@ -10,7 +10,8 @@ from app.core.exceptions import (
     ScenarioNotFoundError,
     ScenarioStateError,
     DocumentAccessDeniedError,
-    DocumentStateError
+    DocumentStateError,
+    ServerSelectionError
 )
 from app.services.ansible_service import ANSIBLE_DIR, build_inventory, run_playbook
 
@@ -46,10 +47,20 @@ def create_job(data: AutomationJobCreate, db: Session) -> AutomationJobResponse:
     if not document.approved_at:
         raise DocumentStateError
 
-    servers = document.servers
+    available_servers = document.servers or db.scalars(
+        select(Server)
+    ).all()
 
-    if not servers:
-        raise DocumentStateError #!note: change the exception to DocumentHasNoServersError
+    if data.server_ids:
+        target_servers = [
+            server for server in available_servers
+            if server.id in set(data.server_ids)
+        ]
+
+        if not target_servers:
+            raise ServerSelectionError
+    else:
+        target_servers = list(available_servers)
 
     scenario = db.scalar(
         select(AutomationScenario).where(
@@ -63,14 +74,13 @@ def create_job(data: AutomationJobCreate, db: Session) -> AutomationJobResponse:
     if not scenario.is_active:
         raise ScenarioStateError
 
-
     try:
         job = AutomationJob(**data.model_dump())
 
         db.add(job)
         db.flush()
 
-        for server in servers:
+        for server in target_servers:
             result = JobServerResult(
                 job_id=job.id,
                 server_id=server.id,
@@ -102,6 +112,12 @@ def run_job(job_id: int, db: Session):
     ])
 
     playbook = ANSIBLE_DIR / job.scenario.playbook_path
+
+    if not playbook.exists():
+        fallback_playbook = ANSIBLE_DIR / 'project' / playbook.name
+
+        if fallback_playbook.exists():
+            playbook = fallback_playbook
 
     try:
         now = datetime.now(timezone.utc)

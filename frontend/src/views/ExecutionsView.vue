@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, onUnmounted } from 'vue'
+import { computed, onMounted, ref, onUnmounted, reactive } from 'vue'
 import { getJobs, getJobResults, createJob, runJob } from '../api/jobs'
 import { getDocuments } from '../api/document'
 import { getScenarios } from '../api/scenario'
-import type { AutomationJob, JobServerResult, AutomationScenario, Document } from '../api/types'
+import { getServers, createServer } from '../api/server'
+import type { AutomationJob, JobServerResult, AutomationScenario, Document, ServerResponse } from '../api/types'
 
 type ExecutionStatus =
     'QUEUED' |
@@ -38,6 +39,21 @@ const errorMessage = ref<string | null>(null)
 const resultsError = ref<string | null>(null)
 
 const availableDocuments = ref<Document[]>([])
+const availableServers = ref<ServerResponse[]>([])
+
+const selectedTargetServerIds = ref<number[]>([])
+
+const showAddServerForm = ref(false)
+const isAddingServer = ref(false)
+const addServerError = ref<string | null>(null)
+
+const newServer = reactive({
+    hostname: '',
+    ip_address: '',
+    server_type: 'OTHER',
+    os: '',
+    description: ''
+})
 
 const scenarios = ref<AutomationScenario[]>([])
 const selectedScenarioId = ref<number | null>(null)
@@ -53,14 +69,17 @@ async function loadLaunchData()
 {
     try
     {
-        const [documents, scenarioList] = await Promise.all([
+        const [documents, scenarioList, servers] = await Promise.all([
             getDocuments(),
-            getScenarios()
+            getScenarios(),
+            getServers()
         ])
 
         availableDocuments.value = documents.filter(
             document => document.status === 'approved'
         )
+
+        availableServers.value = servers
 
         scenarios.value = scenarioList.filter(
             scenario => scenario.is_active
@@ -95,7 +114,8 @@ async function launchDocument(documentId: number)
     {
         const job = await createJob({
             document_id: documentId,
-            scenario_id: selectedScenarioId.value
+            scenario_id: selectedScenarioId.value,
+            server_ids: selectedTargetServerIds.value
         })
 
         selectedExecutionId.value = job.id
@@ -127,6 +147,62 @@ async function launchDocument(documentId: number)
     finally
     {
         isLaunching.value = null
+    }
+}
+
+function toggleTargetServer(serverId: number)
+{
+    if (selectedTargetServerIds.value.includes(serverId))
+    {
+        selectedTargetServerIds.value =
+            selectedTargetServerIds.value.filter(id => id !== serverId)
+    }
+    else
+    {
+        selectedTargetServerIds.value.push(serverId)
+    }
+}
+
+async function saveNewServer()
+{
+    if (!newServer.hostname || !newServer.ip_address || !newServer.os)
+    {
+        addServerError.value = 'Заполните hostname, IP-адрес и ОС сервера'
+        return
+    }
+
+    isAddingServer.value = true
+    addServerError.value = null
+
+    try
+    {
+        await createServer({
+            hostname: newServer.hostname,
+            ip_address: newServer.ip_address,
+            server_type: newServer.server_type || 'OTHER',
+            os: newServer.os,
+            description: newServer.description || null
+        })
+
+        newServer.hostname = ''
+        newServer.ip_address = ''
+        newServer.server_type = 'OTHER'
+        newServer.os = ''
+        newServer.description = ''
+
+        showAddServerForm.value = false
+
+        await loadLaunchData()
+    }
+    catch (error)
+    {
+        addServerError.value = error instanceof Error
+            ? error.message
+            : 'Не удалось сохранить сервер'
+    }
+    finally
+    {
+        isAddingServer.value = false
     }
 }
 
@@ -430,6 +506,94 @@ onUnmounted(() =>
                     </option>
                 </select>
             </div>
+
+            <section class="target-servers-section">
+                <div class="section-heading">
+                    <h2>Целевые серверы</h2>
+                    <span>Если ничего не выбрано, команда уйдёт всем серверам документа</span>
+                </div>
+
+                <div class="target-server-checkboxes">
+                    <label
+                        v-for="server in availableServers"
+                        :key="server.id"
+                        class="target-server-option"
+                    >
+                        <input
+                            type="checkbox"
+                            :checked="selectedTargetServerIds.includes(server.id)"
+                            @change="toggleTargetServer(server.id)"
+                        >
+                        {{ server.hostname }} ({{ server.ip_address }})
+                    </label>
+
+                    <div v-if="!availableServers.length" class="empty-state">
+                        Серверы не загружены.
+                    </div>
+                </div>
+
+                <button
+                    type="button"
+                    class="add-server-toggle"
+                    @click="showAddServerForm = !showAddServerForm"
+                >
+                    {{ showAddServerForm ? 'Скрыть форму' : 'Добавить сервер' }}
+                </button>
+
+                <div v-if="showAddServerForm" class="add-server-form">
+                    <input
+                        v-model="newServer.hostname"
+                        type="text"
+                        placeholder="Hostname (например web-03)"
+                    >
+
+                    <input
+                        v-model="newServer.ip_address"
+                        type="text"
+                        placeholder="IP-адрес (например 192.0.2.40)"
+                    >
+
+                    <select v-model="newServer.server_type">
+                        <option value="WEB">WEB</option>
+                        <option value="DATABASE">DATABASE</option>
+                        <option value="APPLICATION">APPLICATION</option>
+                        <option value="OTHER">OTHER</option>
+                    </select>
+
+                    <input
+                        v-model="newServer.os"
+                        type="text"
+                        placeholder="ОС (например Ubuntu)"
+                    >
+
+                    <input
+                        v-model="newServer.description"
+                        type="text"
+                        placeholder="Описание (необязательно)"
+                    >
+
+                    <div class="add-server-actions">
+                        <button
+                            type="button"
+                            :disabled="isAddingServer"
+                            @click="saveNewServer"
+                        >
+                            {{ isAddingServer ? 'Сохранение...' : 'Сохранить сервер' }}
+                        </button>
+
+                        <button
+                            type="button"
+                            @click="showAddServerForm = false"
+                        >
+                            Отмена
+                        </button>
+                    </div>
+
+                    <div v-if="addServerError" class="launch-message error">
+                        {{ addServerError }}
+                    </div>
+                </div>
+            </section>
 
             <div v-if="launchError" class="launch-message error">
                 {{ launchError }}
@@ -1021,5 +1185,54 @@ th
 .launch-message.success
 {
     color: #26733b;
+}
+
+.target-servers-section
+{
+    border-bottom: 1px solid var(--color-border);
+}
+
+.target-server-checkboxes
+{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 20px;
+    padding: 14px 16px;
+}
+
+.target-server-option
+{
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.add-server-toggle
+{
+    margin: 0 16px 14px;
+}
+
+.add-server-form
+{
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 10px;
+    padding: 0 16px 16px;
+}
+
+.add-server-actions
+{
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    grid-column: 1 / -1;
+}
+
+.add-server-form .launch-message
+{
+    grid-column: 1 / -1;
+    padding: 8px 12px;
 }
 </style>

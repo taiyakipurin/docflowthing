@@ -1,5 +1,3 @@
-from urllib import request
-
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
@@ -15,11 +13,11 @@ from app.core.exceptions import (
     DocumentAccessDeniedError,
     ServerNotFoundError,
     ServerAccessDeniedError,
+    ServerSelectionError,
     ScenarioNotFoundError,
     JobStateError,
     JobNotFoundError,
     JobAccessDeniedError,
-    AppException,
     ScenarioStateError
 )
 
@@ -124,6 +122,15 @@ async def server_access_denied_handler(
     return JSONResponse(
         status_code=401,
         content={'detail': 'Server access denied'}
+    )
+
+async def server_selection_error_handler(
+        request: Request,
+        exc: ServerSelectionError
+):
+    return JSONResponse(
+        status_code=400,
+        content={'detail': 'Selected servers are not available for this document'}
     )
 
 #scenarios
