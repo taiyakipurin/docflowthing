@@ -1,15 +1,11 @@
-import { getAccessToken } from './auth'
+import { authorizedFetch } from './client'
 import type { ServerCreate, ServerUpdate, ServerResponse }  from './types'
 
 export async function getServers(): Promise<ServerResponse[]>
 {
-    const response = await fetch('/api/v1/servers/',
+    const response = await authorizedFetch('/api/v1/servers/',
     {
-        method: 'GET',
-        headers:
-        {
-            'Authorization': `Bearer ${getAccessToken()}`
-        }
+        method: 'GET'
     })
 
     const data = await response.json()
@@ -24,13 +20,9 @@ export async function getServers(): Promise<ServerResponse[]>
 
 export async function getServer(serverId: number): Promise<ServerResponse>
 {
-    const response = await fetch(`/api/v1/servers/${serverId}`,
+    const response = await authorizedFetch(`/api/v1/servers/${serverId}`,
     {
-        method: 'GET',
-        headers:
-        {
-            'Authorization': `Bearer ${getAccessToken()}`
-        }
+        method: 'GET'
     })
 
     const data = await response.json()
@@ -45,14 +37,9 @@ export async function getServer(serverId: number): Promise<ServerResponse>
 
 export async function createServer(data: ServerCreate): Promise<ServerResponse>
 {
-    const response = await fetch('/api/v1/servers/',
+    const response = await authorizedFetch('/api/v1/servers/',
     {
         method: 'POST',
-        headers:
-        {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${getAccessToken()}`
-        },
         body: JSON.stringify(data)
     })
 
@@ -71,14 +58,9 @@ export async function updateServer(
     data: ServerUpdate
 ): Promise<ServerResponse>
 {
-    const response = await fetch(`/api/v1/servers/${serverId}`,
+    const response = await authorizedFetch(`/api/v1/servers/${serverId}`,
     {
         method: 'PATCH',
-        headers:
-        {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${getAccessToken()}`
-        },
         body: JSON.stringify(data)
     })
 
@@ -94,13 +76,9 @@ export async function updateServer(
 
 export async function deleteServer(serverId: number): Promise<ServerResponse>
 {
-    const response = await fetch(`/api/v1/servers/${serverId}`,
+    const response = await authorizedFetch(`/api/v1/servers/${serverId}`,
     {
-        method: 'DELETE',
-        headers:
-        {
-            'Authorization': `Bearer ${getAccessToken()}`
-        }
+        method: 'DELETE'
     })
 
     const result = await response.json()

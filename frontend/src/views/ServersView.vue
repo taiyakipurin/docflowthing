@@ -3,8 +3,10 @@ import { computed, onMounted, ref } from 'vue'
 
 import {
     getServers,
+    getServer,
     createServer,
-    updateServer
+    updateServer,
+    deleteServer
 } from '../api/server'
 
 import type {
@@ -276,6 +278,13 @@ async function saveServer()
             selectedServerId.value = newServer.id
         }
 
+        await getServer(selectedServerId.value!)
+            .then(server => {
+                const index = servers.value.findIndex(s => s.id === server.id)
+                if (index !== -1) servers.value[index] = server
+            })
+            .catch(() => {})
+
         showForm.value = false
         resetForm()
     }
@@ -297,6 +306,38 @@ function cancelForm()
     errorMessage.value = ''
     resetForm()
 }
+
+async function deleteSelectedServer()
+{
+    if (selectedServerId.value === 0)
+    {
+        return
+    }
+
+    const confirmed = window.confirm('Удалить выбранный сервер?')
+
+    if (!confirmed)
+    {
+        return
+    }
+
+    try
+    {
+        await deleteServer(selectedServerId.value)
+        selectedServerId.value = 0
+
+        await loadServers()
+    }
+    catch (error)
+    {
+        errorMessage.value = error instanceof Error
+            ? error.message
+            : 'Не удалось удалить сервер'
+    }
+}
+
+
+
 </script>
 
 <template>
@@ -396,6 +437,10 @@ function cancelForm()
 
                         <button @click="openEditForm(selectedServer)">
                             Изменить
+                        </button>
+
+                        <button class="delete-button" @click="deleteSelectedServer">
+                            Удалить
                         </button>
                     </div>
 
@@ -903,5 +948,10 @@ tbody tr.selected
     color: #a12626;
     background: #fceeee;
     border: 1px solid #e5baba;
+}
+
+.delete-button
+{
+    margin-top: 8px;
 }
 </style>

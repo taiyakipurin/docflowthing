@@ -1,10 +1,11 @@
+import { authorizedFetch } from './client'
 import { getAccessToken } from './auth'
 
 
 
 export async function getDocuments(): Promise<Document[]>
 {
-    const response = await fetch('/api/v1/documents/',
+    const response = await authorizedFetch('/api/v1/documents/',
     {
         method: 'GET',
         headers:
@@ -33,7 +34,7 @@ export interface DocumentCreate
 
 export async function createDocument(data: DocumentCreate): Promise<Document>
 {
-    const response = await fetch('/api/v1/documents/',
+    const response = await authorizedFetch('/api/v1/documents/',
     {
         method: 'POST',
         headers:
@@ -56,7 +57,7 @@ export async function createDocument(data: DocumentCreate): Promise<Document>
 
 export async function submitDocument(documentId: number): Promise<Document>
 {
-    const response = await fetch(`/api/v1/documents/${documentId}/submit`,
+    const response = await authorizedFetch(`/api/v1/documents/${documentId}/submit`,
     {
         method: 'POST',
         headers:
@@ -77,7 +78,7 @@ export async function submitDocument(documentId: number): Promise<Document>
 
 export async function approveDocumentRequest(documentId: number): Promise<Document>
 {
-    const response = await fetch(`/api/v1/documents/${documentId}/approve`,
+    const response = await authorizedFetch(`/api/v1/documents/${documentId}/approve`,
     {
         method: 'POST',
         headers:
@@ -98,7 +99,7 @@ export async function approveDocumentRequest(documentId: number): Promise<Docume
 
 export async function rejectDocumentRequest(documentId: number): Promise<Document>
 {
-    const response = await fetch(`/api/v1/documents/${documentId}/reject`,
+    const response = await authorizedFetch(`/api/v1/documents/${documentId}/reject`,
     {
         method: 'POST',
         headers:
