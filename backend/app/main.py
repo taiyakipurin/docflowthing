@@ -13,7 +13,11 @@ from app.core.exceptions import (
     ServerNotFoundError,
     ServerAccessDeniedError,
     ServerSelectionError,
-    ScenarioNotFoundError
+    ScenarioNotFoundError,
+    ScenarioStateError,
+    JobStateError,
+    JobAccessDeniedError,
+    JobNotFoundError
 )
 
 from app.core.handlers import (
@@ -29,7 +33,11 @@ from app.core.handlers import (
     server_not_found_handler,
     server_access_denied_handler,
     server_selection_error_handler,
-    scenario_not_found_handler
+    scenario_not_found_handler,
+    scenario_state_error_handler,
+    job_state_error_handler,
+    job_access_denied_error_handler,
+    job_not_found_handler
 )
 
 from app.api.v1.routes import (
@@ -58,6 +66,10 @@ def create_app():
     app.add_exception_handler(ServerAccessDeniedError, server_access_denied_handler)
     app.add_exception_handler(ServerSelectionError, server_selection_error_handler)
     app.add_exception_handler(ScenarioNotFoundError, scenario_not_found_handler)
+    app.add_exception_handler(ScenarioStateError, scenario_state_error_handler)
+    app.add_exception_handler(JobStateError, job_state_error_handler)
+    app.add_exception_handler(JobAccessDeniedError, job_access_denied_error_handler)
+    app.add_exception_handler(JobNotFoundError, job_not_found_handler)
 
     api_v1 = APIRouter(prefix="/api/v1")
 

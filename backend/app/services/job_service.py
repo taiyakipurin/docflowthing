@@ -2,7 +2,12 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select
 from datetime import datetime, timezone
 
-from app.models import AutomationJob, InfrastructureDocument, AutomationScenario, JobServerResult, Server
+from app.models import (
+    AutomationJob,
+    InfrastructureDocument,
+    AutomationScenario,
+    JobServerResult,
+    Server, User)
 from app.schemas.automation_jobs import AutomationJobCreate, AutomationJobResponse
 from app.core.exceptions import (
     JobNotFoundError,
@@ -35,7 +40,11 @@ def get_jobs(db: Session) -> list[AutomationJobResponse]:
 
     return [AutomationJobResponse.model_validate(job) for job in jobs]
 
-def create_job(data: AutomationJobCreate, db: Session) -> AutomationJobResponse:
+def create_job(
+    data: AutomationJobCreate,
+    db: Session,
+    current_user: User
+) -> AutomationJobResponse:
     document = db.scalar(
         select(InfrastructureDocument).where(
             InfrastructureDocument.id == data.document_id
@@ -51,10 +60,13 @@ def create_job(data: AutomationJobCreate, db: Session) -> AutomationJobResponse:
         select(Server)
     ).all()
 
-    if data.server_ids:
+    payload = data.model_dump()
+    server_ids = payload.pop('server_ids', None) or []
+
+    if server_ids:
         target_servers = [
             server for server in available_servers
-            if server.id in set(data.server_ids)
+            if server.id in set(server_ids)
         ]
 
         if not target_servers:
@@ -75,7 +87,8 @@ def create_job(data: AutomationJobCreate, db: Session) -> AutomationJobResponse:
         raise ScenarioStateError
 
     try:
-        job = AutomationJob(**data.model_dump())
+
+        job = AutomationJob(**payload, launched_by=current_user.id)
 
         db.add(job)
         db.flush()
@@ -114,7 +127,7 @@ def run_job(job_id: int, db: Session):
     playbook = ANSIBLE_DIR / job.scenario.playbook_path
 
     if not playbook.exists():
-        fallback_playbook = ANSIBLE_DIR / 'project' / playbook.name
+        fallback_playbook = ANSIBLE_DIR / 'project' / 'playbooks' / playbook.name
 
         if fallback_playbook.exists():
             playbook = fallback_playbook

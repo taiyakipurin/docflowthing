@@ -33,12 +33,6 @@ function withAuthHeaders(input: string, init: RequestInit): [string, RequestInit
     return [input, { ...init, headers }]
 }
 
-/**
- * fetch with the access token attached. On a 401 response it refreshes
- * the session once and retries the request, so an expired access token
- * does not surface as an error to callers. If the refresh itself fails,
- * the original response is returned instead.
- */
 export async function authorizedFetch(
     input: string,
     init: RequestInit = {}
@@ -54,10 +48,7 @@ export async function authorizedFetch(
             await refreshOnce()
             response = await fetch(...withAuthHeaders(input, init))
         }
-        catch
-        {
-            // Refresh token is gone too: fall back to the original 401.
-        }
+        catch {}
     }
 
     return response

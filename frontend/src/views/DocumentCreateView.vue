@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { createDocument, submitDocument } from '../api/document'
+import { getServers } from '../api/server'
 
 const router = useRouter()
 
@@ -13,11 +14,25 @@ const attachments = ref<File[]>([])
 const isSaving = ref(false)
 const errorMessage = ref('')
 
-const servers = [
-    { id: 1, hostname: 'web-01', address: '192.168.1.10', os: 'Ubuntu 24.04' },
-    { id: 2, hostname: 'web-02', address: '192.168.1.11', os: 'Ubuntu 24.04' },
-    { id: 3, hostname: 'db-01', address: '192.168.1.20', os: 'Debian 12' },
-]
+const servers = ref<{ id: number; hostname: string; ip_address: string; os?: string | null }[]>([])
+
+onMounted(async () =>
+{
+    try
+    {
+        const loadedServers = await getServers()
+        servers.value = loadedServers.map(server => ({
+            id: server.id,
+            hostname: server.hostname,
+            ip_address: server.ip_address,
+            os: server.os ?? null
+        }))
+    }
+    catch
+    {
+        errorMessage.value = 'Failed to load servers'
+    }
+})
 
 function toggleServer(id: number)
 {
@@ -59,7 +74,8 @@ async function saveDocument(action: 'draft' | 'submitted'): Promise<void>
         {
             title: title.value,
             justification: justification.value || null,
-            description: description.value || null
+            description: description.value || null,
+            server_ids: [...selectedServers.value]
         })
 
         if (action === 'submit')
@@ -163,7 +179,7 @@ function cancel()
                             >
                         </td>
                         <td>{{ server.hostname }}</td>
-                        <td>{{ server.address }}</td>
+                        <td>{{ server.ip_address }}</td>
                         <td>{{ server.os }}</td>
                     </tr>
                 </tbody>

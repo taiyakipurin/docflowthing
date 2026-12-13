@@ -28,5 +28,17 @@
         "description": "Выполнение операций технического обслуживания PostgreSQL.",
         "playbook_path": "project/playbooks/maintenance_postgresql.yml",
         "is_active": true
+    },
+    {
+        "name": "Проверка подключения",
+        "description": "Проверка SSH-подключения к целевым серверам через Ansible ping.",
+        "playbook_path": "project/playbooks/ping.yml",
+        "is_active": true
+    },
+    {
+        "name": "Тестовый запуск",
+        "description": "Тестовый сценарий для проверки интеграции Ansible и вывода отладочных сообщений.",
+        "playbook_path": "project/playbooks/test.yml",
+        "is_active": true
     }
 ]

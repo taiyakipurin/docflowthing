@@ -29,7 +29,7 @@ export interface DocumentCreate
     title: string
     description: string | null
     justification: string | null
-
+    server_ids?: number[]
 }
 
 export async function createDocument(data: DocumentCreate): Promise<Document>

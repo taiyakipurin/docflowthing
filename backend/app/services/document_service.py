@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 
-from app.models import InfrastructureDocument, User, ApprovalDecision
+from app.models import InfrastructureDocument, Server, User, ApprovalDecision
 from app.schemas.approval import RejectionRequest
 from app.schemas.infrastructure_document import DocumentResponse, DocumentCreate, DocumentUpdate
 from app.core.exceptions import DocumentNotFoundError, DocumentStateError, DocumentAccessDeniedError
@@ -71,7 +71,16 @@ def create_document(
     data: DocumentCreate,
     current_user: User
 ) -> DocumentResponse:
-    doc = InfrastructureDocument(**data.model_dump(), author_id=current_user.id)
+    payload = data.model_dump()
+    server_ids = payload.pop('server_ids', None) or []
+
+    doc = InfrastructureDocument(**payload, author_id=current_user.id)
+
+    if server_ids:
+        servers = db.scalars(
+            select(Server).where(Server.id.in_(server_ids))
+        ).all()
+        doc.servers = list(servers)
 
     try:
         db.add(doc)

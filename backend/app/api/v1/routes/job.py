@@ -14,6 +14,7 @@ from app.services.job_service import (
     get_job_results as get_job_results_service
 )
 from app.core.database import get_db
+from app.api.dependencies import get_current_user
 
 router = APIRouter(prefix='/automation-job', tags=['Job'])
 
@@ -26,8 +27,12 @@ def get_jobs(db: Session = Depends(get_db)) -> list[AutomationJobResponse]:
     return get_jobs_service(db)
 
 @router.post('/', response_model=AutomationJobResponse)
-def create_job(data: AutomationJobCreate, db: Session = Depends(get_db)) -> AutomationJobResponse:
-    return create_job_service(data, db)
+def create_job(
+    data: AutomationJobCreate,
+    current_user = Depends(get_current_user),
+    db: Session = Depends(get_db)
+) -> AutomationJobResponse:
+    return create_job_service(data, db, current_user)
 
 @router.post('/{job_id}/run', response_model=AutomationJobResponse)
 def run_job(job_id: int, db: Session = Depends(get_db)) -> AutomationJobResponse:
