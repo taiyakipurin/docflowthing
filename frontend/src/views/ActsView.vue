@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+
+import { getActs } from '../api/act'
+import type { ExecutionActResponse } from '../api/types'
 
 type ActStatus = 'COMPLETED' | 'PARTIAL' | 'FAILED'
 
 interface ActServerResult
 {
     hostname: string
-    result: 'SUCCESS' | 'FAILED' | 'SKIPPED'
+    result: string
     description: string
 }
 
@@ -26,88 +29,158 @@ interface ExecutionAct
     fileName: string
 }
 
-const acts = ref<ExecutionAct[]>([
+const acts = ref<ExecutionActResponse[]>([])
+const isLoading = ref(false)
+const errorMessage = ref('')
+
+onMounted(async () =>
+{
+    isLoading.value = true
+
+    try
     {
-        id: 1,
-        number: 'ACT-0001',
-        documentNumber: 'DOC-0001',
-        documentTitle: 'Обновление Nginx',
-        executionNumber: 'EXEC-0001',
-        scenario: 'nginx_update',
-        createdAt: '05.11.2026 13:05',
-        author: 'Администратор',
-        status: 'COMPLETED',
-        summary: 'Обновление Nginx успешно выполнено на всех целевых серверах.',
-        servers: [
-            {
-                hostname: 'web-01',
-                result: 'SUCCESS',
-                description: 'Nginx успешно обновлён.'
-            },
-            {
-                hostname: 'web-02',
-                result: 'SUCCESS',
-                description: 'Nginx успешно обновлён.'
-            }
-        ],
-        fileName: 'ACT-0001.pdf'
-    },
-    {
-        id: 2,
-        number: 'ACT-0002',
-        documentNumber: 'DOC-0005',
-        documentTitle: 'Создание пользователя на сервере',
-        executionNumber: 'EXEC-0002',
-        scenario: 'create_user',
-        createdAt: '05.11.2026 14:15',
-        author: 'Администратор',
-        status: 'PARTIAL',
-        summary: 'Пользователь создан на одном сервере. На втором сервере выполнение завершилось ошибкой подключения.',
-        servers: [
-            {
-                hostname: 'db-01',
-                result: 'SUCCESS',
-                description: 'Пользователь успешно создан.'
-            },
-            {
-                hostname: 'web-01',
-                result: 'FAILED',
-                description: 'Не удалось установить SSH-соединение.'
-            }
-        ],
-        fileName: 'ACT-0002.pdf'
-    },
-    {
-        id: 3,
-        number: 'ACT-0003',
-        documentNumber: 'DOC-0008',
-        documentTitle: 'Установка Nginx',
-        executionNumber: 'EXEC-0004',
-        scenario: 'nginx_install',
-        createdAt: '04.11.2026 16:05',
-        author: 'Администратор',
-        status: 'FAILED',
-        summary: 'Установка Nginx завершилась ошибкой. Работы не выполнены.',
-        servers: [
-            {
-                hostname: 'app-01',
-                result: 'FAILED',
-                description: 'Не удалось установить пакет Nginx.'
-            }
-        ],
-        fileName: 'ACT-0003.pdf'
+        acts.value = await getActs()
+
+        if (acts.value.length > 0)
+        {
+            selectedActId.value = acts.value[0].id
+        }
     }
-])
+    catch (error)
+    {
+        errorMessage.value = error instanceof Error
+            ? error.message
+            : 'Не удалось загрузить акты'
+    }
+    finally
+    {
+        isLoading.value = false
+    }
+})
+
+function formatPaddedNumber(value: number | string, prefix: string): string
+{
+    return `${prefix}-${String(value).padStart(4, '0')}`
+}
+
+function formatDateTime(value: string): string
+{
+    if (!value)
+    {
+        return '—'
+    }
+
+    return new Date(value).toLocaleString('ru-RU')
+}
+
+function normalizeServerResult(result: string | null | undefined): string
+{
+    const normalized = (result ?? '').toLowerCase()
+
+    if (normalized === 'success')
+    {
+        return 'SUCCESS'
+    }
+
+    if (normalized === 'unreachable')
+    {
+        return 'UNREACHABLE'
+    }
+
+    if (normalized === 'skipped')
+    {
+        return 'SKIPPED'
+    }
+
+    return 'FAILED'
+}
+
+function deriveActStatus(act: ExecutionActResponse): ActStatus
+{
+    const serverResults = act.servers ?? []
+
+    if (!serverResults.length)
+    {
+        return act.job_status === 'failed' ? 'FAILED' : 'PARTIAL'
+    }
+
+    const successCount = serverResults.filter(
+        server => normalizeServerResult(server.result) === 'SUCCESS'
+    ).length
+
+    if (successCount === serverResults.length)
+    {
+        return 'COMPLETED'
+    }
+
+    if (successCount > 0)
+    {
+        return 'PARTIAL'
+    }
+
+    return 'FAILED'
+}
+
+function buildSummary(act: ExecutionActResponse): string
+{
+    const serverResults = act.servers ?? []
+
+    if (!serverResults.length)
+    {
+        return 'Результаты по серверам отсутствуют.'
+    }
+
+    const successCount = serverResults.filter(
+        server => normalizeServerResult(server.result) === 'SUCCESS'
+    ).length
+
+    let summary = `Успешно выполнено на ${successCount} из ${serverResults.length} серверов.`
+
+    const firstFailure = serverResults.find(
+        server => normalizeServerResult(server.result) !== 'SUCCESS'
+    )
+
+    if (firstFailure?.description)
+    {
+        summary += ` Первая ошибка: ${firstFailure.description}`
+    }
+
+    return summary
+}
+
+const mappedActs = computed<ExecutionAct[]>(() =>
+{
+    return acts.value.map(act => ({
+        id: act.id,
+        number: formatPaddedNumber(act.id, 'ACT'),
+        documentNumber: `DOC-${String(act.document_id).padStart(4, '0')}`,
+        documentTitle: act.document_title ?? '—',
+        executionNumber: act.job_id !== null
+            ? formatPaddedNumber(act.job_id, 'EXEC')
+            : '—',
+        scenario: act.scenario_name ?? '—',
+        createdAt: formatDateTime(act.created_at),
+        author: act.author_name ?? '—',
+        status: deriveActStatus(act),
+        summary: buildSummary(act),
+        servers: (act.servers ?? []).map(server => ({
+            hostname: server.hostname,
+            result: normalizeServerResult(server.result),
+            description: server.description || '—'
+        })),
+        fileName: act.file_path ? act.file_path.split('/').pop()! : '—'
+    }))
+})
 
 const searchQuery = ref('')
 const selectedStatus = ref('')
-const selectedActId = ref<number | null>(1)
+const selectedActId = ref<number | null>(null)
 
 const filteredActs = computed(() =>
 {
     const query = searchQuery.value.toLowerCase()
 
-    return acts.value.filter(act =>
+    return mappedActs.value.filter(act =>
     {
         const matchesSearch =
             act.number.toLowerCase().includes(query) ||
@@ -124,7 +197,7 @@ const filteredActs = computed(() =>
 
 const selectedAct = computed(() =>
 {
-    return acts.value.find(
+    return mappedActs.value.find(
         act => act.id === selectedActId.value
     ) ?? null
 })
@@ -145,15 +218,16 @@ function getActStatusLabel(status: ActStatus)
     return labels[status]
 }
 
-function getResultLabel(result: ActServerResult['result'])
+function getResultLabel(result: string)
 {
-    const labels: Record<ActServerResult['result'], string> = {
+    const labels: Record<string, string> = {
         SUCCESS: 'Успешно',
         FAILED: 'Ошибка',
+        UNREACHABLE: 'Недоступен',
         SKIPPED: 'Пропущено'
     }
 
-    return labels[result]
+    return labels[result] ?? result
 }
 
 function openActFile(act: ExecutionAct)
@@ -169,6 +243,14 @@ function openActFile(act: ExecutionAct)
                 <h1>Электронные акты</h1>
                 <p>Учёт результатов выполнения работ по документам</p>
             </div>
+        </div>
+
+        <div v-if="isLoading" class="message-banner">
+            Загрузка актов...
+        </div>
+
+        <div v-else-if="errorMessage" class="error-message">
+            {{ errorMessage }}
         </div>
 
         <section class="filters-section">
@@ -372,6 +454,23 @@ function openActFile(act: ExecutionAct)
     margin: 0;
     color: var(--color-muted);
     font-size: 14px;
+}
+
+.message-banner,
+.error-message
+{
+    margin-bottom: 20px;
+    padding: 10px 14px;
+    border: 1px solid var(--color-border);
+    background: white;
+    font-size: 13px;
+}
+
+.error-message
+{
+    color: #a22d2d;
+    background: #fdf0f0;
+    border-color: #e3bcbc;
 }
 
 .filters-section

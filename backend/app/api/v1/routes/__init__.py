@@ -6,6 +6,7 @@ from .server import router as server_router
 from .scenario import router as scenario_router
 from .job import router as automation_job_router
 from .audit import router as audit_router
+from .act import router as act_router
 
 __all__ = [
     'user_router',
@@ -15,5 +16,6 @@ __all__ = [
     'server_router',
     'scenario_router',
     'automation_job_router',
-    'audit_router'
+    'audit_router',
+    'act_router'
 ]

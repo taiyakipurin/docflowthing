@@ -159,3 +159,25 @@ export interface Document
     author_name: string
     servers?: string[] | null
 }
+
+export interface ActServerResultResponse
+{
+    hostname: string
+    result: string
+    description: string | null
+}
+
+export interface ExecutionActResponse
+{
+    id: number
+    document_id: number
+    job_id: number | null
+    generated_by: number
+    created_at: string
+    file_path: string
+    document_title: string | null
+    author_name: string | null
+    scenario_name: string | null
+    job_status: string | null
+    servers: ActServerResultResponse[]
+}

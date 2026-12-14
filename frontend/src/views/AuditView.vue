@@ -26,6 +26,7 @@ const ACTION_LABELS: Record<string, string> =
     automation_started: 'Запуск выполнения',
     automation_completed: 'Завершение выполнения',
     automation_failed: 'Ошибка выполнения',
+    execution_act_created: 'Формирование акта',
     server_created: 'Создание сервера',
     server_updated: 'Изменение сервера',
     server_deleted: 'Удаление сервера',

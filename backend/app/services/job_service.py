@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from app.models import (
     AutomationJob,
+    ExecutionAct,
     InfrastructureDocument,
     AutomationScenario,
     JobServerResult,
@@ -20,6 +21,45 @@ from app.core.exceptions import (
 )
 from app.services.ansible_service import ANSIBLE_DIR, build_inventory, run_playbook
 from app.services.audit_service import add_audit_log
+
+
+def _generate_act_file_path(db: Session) -> str:
+    now = datetime.now(timezone.utc)
+
+    prefix = f'execution-acts/{now.year}/{now.month:02d}/act-'
+
+    similar_count = len(
+        db.scalars(
+            select(ExecutionAct).where(
+                ExecutionAct.file_path.like(f'{prefix}%')
+            )
+        ).all()
+    )
+
+    return f'{prefix}{similar_count + 1:03d}.pdf'
+
+
+def _create_execution_act(job: AutomationJob, db: Session) -> None:
+    execution_act = ExecutionAct(
+        document_id=job.document_id,
+        job_id=job.id,
+        generated_by=job.launched_by,
+        file_path=_generate_act_file_path(db)
+    )
+
+    db.add(execution_act)
+
+    add_audit_log(
+        db,
+        action='execution_act_created',
+        entity_type='ExecutionAct',
+        entity_id=None,
+        details={
+            'document': job.document.title if job.document else None,
+            'job_status': job.status
+        },
+        user_id=job.launched_by
+    )
 
 
 def get_job(job_id: int, db: Session):
@@ -191,6 +231,8 @@ def run_job(job_id: int, db: Session):
 
         job.finished_at = datetime.now(timezone.utc)
 
+        _create_execution_act(job, db)
+
         for server_result in job.server_results:
             add_audit_log(
                 db,
@@ -218,6 +260,8 @@ def run_job(job_id: int, db: Session):
         job = get_job(job_id, db)
         job.status = 'failed'
         job.finished_at = datetime.now(timezone.utc)
+
+        _create_execution_act(job, db)
 
         for server_result in job.server_results:
             if server_result.status == 'running':
