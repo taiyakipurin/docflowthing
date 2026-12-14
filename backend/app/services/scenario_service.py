@@ -8,6 +8,8 @@ from app.schemas.automation_scenario import (
     AutomationScenarioUpdate
 )
 from app.core.exceptions import ScenarioNotFoundError
+from app.models.user import User
+from app.services.audit_service import add_audit_log
 
 def get_scenario(db: Session, scenario_id: int) -> AutomationScenarioResponse:
     scenario = db.scalar(
@@ -30,12 +32,23 @@ def get_scenarios(db: Session) -> list[AutomationScenarioResponse]:
 
 def create_scenario(
     db: Session,
-    data: AutomationScenarioCreate
+    data: AutomationScenarioCreate,
+    current_user: User
 ) -> AutomationScenarioResponse:
     scenario = AutomationScenario(**data.model_dump())
 
     try:
         db.add(scenario)
+
+        add_audit_log(
+            db,
+            action='scenario_created',
+            entity_type='AutomationScenario',
+            entity_id=scenario.id,
+            details={'description': scenario.description or ''},
+            user_id=current_user.id
+        )
+
         db.commit()
         db.refresh(scenario)
     except Exception:
@@ -47,7 +60,8 @@ def create_scenario(
 def update_scenario(
     db: Session,
     scenario_id: int,
-    data: AutomationScenarioUpdate
+    data: AutomationScenarioUpdate,
+    current_user: User
 ) -> AutomationScenarioResponse:
     scenario = db.scalar(
         select(AutomationScenario).where(
@@ -64,6 +78,15 @@ def update_scenario(
         setattr(scenario, key, value)
 
     try:
+        add_audit_log(
+            db,
+            action='scenario_updated',
+            entity_type='AutomationScenario',
+            entity_id=scenario.id,
+            details={'changed_fields': sorted(update_data.keys())},
+            user_id=current_user.id
+        )
+
         db.commit()
         db.refresh(scenario)
     except Exception:

@@ -4,6 +4,7 @@ from sqlalchemy import select
 from app.schemas.server import ServerResponse, ServerCreate, ServerUpdate
 from app.models import Server, User
 from app.core.exceptions import ServerNotFoundError, ServerAccessDeniedError
+from app.services.audit_service import add_audit_log
 
 def get_servers(db: Session, user: User) -> list[ServerResponse]:
     servers = db.scalars(
@@ -27,6 +28,16 @@ def create_server(db: Session, data: ServerCreate, user: User) -> ServerResponse
 
     try:
         db.add(server)
+
+        add_audit_log(
+            db,
+            action='server_created',
+            entity_type='Server',
+            entity_id=server.id,
+            details={'description': server.description or ''},
+            user_id=user.id
+        )
+
         db.commit()
         db.refresh(server)
     except Exception:
@@ -49,6 +60,15 @@ def update_server(db: Session, server_id: int, data: ServerUpdate, user: User) -
         setattr(server, key, value)
 
     try:
+        add_audit_log(
+            db,
+            action='server_updated',
+            entity_type='Server',
+            entity_id=server.id,
+            details={'changed_fields': sorted(update_data.keys())},
+            user_id=user.id
+        )
+
         db.add(server)
         db.commit()
         db.refresh(server)
@@ -69,6 +89,15 @@ def delete_server(db: Session, server_id: int, user: User) -> ServerResponse:
     response = ServerResponse.model_validate(server)
 
     try:
+        add_audit_log(
+            db,
+            action='server_deleted',
+            entity_type='Server',
+            entity_id=server.id,
+            details={'hostname': server.hostname},
+            user_id=user.id
+        )
+
         db.delete(server)
         db.commit()
     except Exception:

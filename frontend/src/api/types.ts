@@ -133,6 +133,19 @@ export interface AutomationScenario
     created_at: string
 }
 
+export interface AuditLogResponse
+{
+    id: number
+    user_id: number | null
+    actor_name: string | null
+    action: string
+    entity_type: string
+    entity_id: number | null
+    entity_title: string | null
+    details: Record<string, unknown> | null
+    created_at: string
+}
+
 export interface Document
 {
     id: number

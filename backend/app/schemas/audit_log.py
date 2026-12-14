@@ -13,9 +13,10 @@ class AuditLogResponse(BaseModel):
 
     id: int
     user_id: int | None
+    actor_name: str | None = None
     action: str
     entity_type: str
     entity_id: int | None
+    entity_title: str | None = None
     details: dict[str, Any] | None
     created_at: datetime
-

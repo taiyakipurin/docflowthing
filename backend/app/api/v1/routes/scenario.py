@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.api.dependencies import get_current_user
 
 from app.schemas.automation_scenario import (
     AutomationScenarioResponse,
@@ -32,13 +33,15 @@ def get_scenario(
 def update_scenario(
     scenario_id: int,
     data: AutomationScenarioUpdate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
 ) -> AutomationScenarioResponse:
-    return update_scenario_service(db, scenario_id, data)
+    return update_scenario_service(db, scenario_id, data, current_user)
 
 @router.post('/', response_model=AutomationScenarioResponse)
 def create_scenario(
     data: AutomationScenarioCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
 ) -> AutomationScenarioResponse:
-    return create_scenario_service(db, data)
+    return create_scenario_service(db, data, current_user)

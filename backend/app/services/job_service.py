@@ -19,6 +19,7 @@ from app.core.exceptions import (
     ServerSelectionError
 )
 from app.services.ansible_service import ANSIBLE_DIR, build_inventory, run_playbook
+from app.services.audit_service import add_audit_log
 
 
 def get_job(job_id: int, db: Session):
@@ -101,6 +102,19 @@ def create_job(
             )
 
             db.add(result)
+
+        add_audit_log(
+            db,
+            action='automation_created',
+            entity_type='AutomationJob',
+            entity_id=job.id,
+            details={
+                'scenario': scenario.name,
+                'servers': [server.hostname for server in target_servers]
+            },
+            user_id=current_user.id
+        )
+
         db.commit()
         db.refresh(job)
     except Exception:
@@ -142,6 +156,15 @@ def run_job(job_id: int, db: Session):
             server_result.status = 'running'
             server_result.started_at = now
 
+        add_audit_log(
+            db,
+            action='automation_started',
+            entity_type='AutomationJob',
+            entity_id=job.id,
+            details={'scenario': job.scenario.name},
+            user_id=job.launched_by
+        )
+
         db.commit()
 
         result = run_playbook(playbook=str(playbook), inventory=inventory)
@@ -168,10 +191,28 @@ def run_job(job_id: int, db: Session):
 
         job.finished_at = datetime.now(timezone.utc)
 
+        for server_result in job.server_results:
+            add_audit_log(
+                db,
+                action=(
+                    'automation_completed'
+                    if server_result.status == 'success'
+                    else 'automation_failed'
+                ),
+                entity_type='AutomationJob',
+                entity_id=job.id,
+                details={
+                    'scenario': job.scenario.name,
+                    'server': server_result.server.hostname,
+                    'status': server_result.status
+                },
+                user_id=job.launched_by
+            )
+
         db.commit()
         db.refresh(job)
 
-    except Exception:
+    except Exception as exc:
         db.rollback()
 
         job = get_job(job_id, db)
@@ -182,6 +223,15 @@ def run_job(job_id: int, db: Session):
             if server_result.status == 'running':
                 server_result.status = 'failed'
                 server_result.finished_at = datetime.now(timezone.utc)
+
+        add_audit_log(
+            db,
+            action='automation_failed',
+            entity_type='AutomationJob',
+            entity_id=job.id,
+            details={'description': str(exc)},
+            user_id=job.launched_by
+        )
 
         db.commit()
         raise

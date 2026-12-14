@@ -7,8 +7,13 @@ from app.schemas.user import UserCreate, UserResponse, UserUpdate, UserRolesUpda
 from app.core.security import hash_password
 from app.models.user import User
 from app.models.role import Role
+from app.services.audit_service import add_audit_log
 
-def create_user(db: Session, data: UserCreate) -> UserResponse:
+def create_user(
+    db: Session,
+    data: UserCreate,
+    current_user: User
+) -> UserResponse:
     password_hash = hash_password(data.password)
 
     user = User(
@@ -18,6 +23,16 @@ def create_user(db: Session, data: UserCreate) -> UserResponse:
 
     try:
         db.add(user)
+
+        add_audit_log(
+            db,
+            action='user_created',
+            entity_type='User',
+            entity_id=user.id,
+            details={'username': data.username},
+            user_id=current_user.id
+        )
+
         db.commit()
         db.refresh(user)
     except IntegrityError:
@@ -47,7 +62,12 @@ def get_users(db: Session) -> list[UserResponse]:
 
     return [UserResponse.model_validate(user) for user in users]
 
-def update_user(db: Session, user_id: int, data: UserUpdate) -> UserResponse:
+def update_user(
+    db: Session,
+    user_id: int,
+    data: UserUpdate,
+    current_user: User
+) -> UserResponse:
     user = db.scalar(
         select(User).where(
             User.id == user_id
@@ -63,6 +83,15 @@ def update_user(db: Session, user_id: int, data: UserUpdate) -> UserResponse:
         setattr(user, key, value)
 
     try:
+        add_audit_log(
+            db,
+            action='user_updated',
+            entity_type='User',
+            entity_id=user.id,
+            details={'changed_fields': sorted(update_data.keys())},
+            user_id=current_user.id
+        )
+
         db.commit()
         db.refresh(user)
     except Exception:
@@ -71,7 +100,11 @@ def update_user(db: Session, user_id: int, data: UserUpdate) -> UserResponse:
 
     return UserResponse.model_validate(user)
 
-def delete_user(db: Session, user_id: int) -> UserResponse:
+def delete_user(
+    db: Session,
+    user_id: int,
+    current_user: User
+) -> UserResponse:
     user = db.scalar(
         select(User).where(
             User.id == user_id
@@ -83,12 +116,26 @@ def delete_user(db: Session, user_id: int) -> UserResponse:
 
     response = UserResponse.model_validate(user)
 
+    add_audit_log(
+        db,
+        action='user_deleted',
+        entity_type='User',
+        entity_id=user.id,
+        details={'username': user.username},
+        user_id=current_user.id
+    )
+
     db.delete(user)
     db.commit()
 
     return response
 
-def update_user_role(db: Session, user_id: int, data: UserRolesUpdate) -> UserResponse:
+def update_user_role(
+    db: Session,
+    user_id: int,
+    data: UserRolesUpdate,
+    current_user: User
+) -> UserResponse:
     user = db.scalar(
         select(User).where(
             User.id == user_id
@@ -108,6 +155,15 @@ def update_user_role(db: Session, user_id: int, data: UserRolesUpdate) -> UserRe
         raise ValueError('...')
 
     try:
+        add_audit_log(
+            db,
+            action='user_roles_updated',
+            entity_type='User',
+            entity_id=user.id,
+            details={'roles': [role.code for role in roles]},
+            user_id=current_user.id
+        )
+
         user.roles = roles
 
         db.commit()

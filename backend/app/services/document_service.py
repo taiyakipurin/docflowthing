@@ -7,6 +7,7 @@ from app.models import InfrastructureDocument, Server, User, ApprovalDecision
 from app.schemas.approval import RejectionRequest
 from app.schemas.infrastructure_document import DocumentResponse, DocumentCreate, DocumentUpdate
 from app.core.exceptions import DocumentNotFoundError, DocumentStateError, DocumentAccessDeniedError
+from app.services.audit_service import add_audit_log
 
 def has_global_document_access(user: User) -> bool:
     user_roles = {role.code for role in user.roles}
@@ -84,6 +85,16 @@ def create_document(
 
     try:
         db.add(doc)
+
+        add_audit_log(
+            db,
+            action='document_created',
+            entity_type='InfrastructureDocument',
+            entity_id=doc.id,
+            details={'description': doc.description or ''},
+            user_id=current_user.id
+        )
+
         db.commit()
         db.refresh(doc)
     except Exception:
@@ -120,6 +131,15 @@ def update_document(
         setattr(doc, key, value)
 
     try:
+        add_audit_log(
+            db,
+            action='document_updated',
+            entity_type='InfrastructureDocument',
+            entity_id=doc.id,
+            details={'changed_fields': sorted(update_data.keys())},
+            user_id=current_user.id
+        )
+
         db.commit()
         db.refresh(doc)
     except Exception:
@@ -151,6 +171,16 @@ def approve_document(db: Session, document_id: int, current_user: User) -> Docum
         doc.status = approval_decision.decision
         db.add(approval_decision)
         doc.approved_at = datetime.now(timezone.utc)
+
+        add_audit_log(
+            db,
+            action='document_approved',
+            entity_type='InfrastructureDocument',
+            entity_id=doc.id,
+            details={'decision': approval_decision.decision},
+            user_id=current_user.id
+        )
+
         db.commit()
         db.refresh(doc)
     except Exception:
@@ -188,6 +218,19 @@ def reject_document(
         doc.status = approval_decision.decision
         db.add(approval_decision)
         doc.rejected_at = datetime.now(timezone.utc)
+
+        add_audit_log(
+            db,
+            action='document_rejected',
+            entity_type='InfrastructureDocument',
+            entity_id=doc.id,
+            details={
+                'decision': approval_decision.decision,
+                'reason': data.reason or ''
+            },
+            user_id=current_user.id
+        )
+
         db.commit()
         db.refresh(doc)
     except Exception:
@@ -213,6 +256,15 @@ def submit_document(db: Session, document_id: int, current_user: User) -> Docume
         raise DocumentStateError
 
     try:
+        add_audit_log(
+            db,
+            action='document_submitted',
+            entity_type='InfrastructureDocument',
+            entity_id=doc.id,
+            details={'old_status': 'draft', 'new_status': 'submitted'},
+            user_id=current_user.id
+        )
+
         doc.status = 'submitted'
         doc.submitted_at = datetime.now(timezone.utc)
         db.commit()

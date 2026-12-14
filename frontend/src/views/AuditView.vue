@@ -1,190 +1,201 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 
-type AuditEvent =
+import { getAuditLogs } from '../api/audit'
+
+import type { AuditLogResponse } from '../api/types'
+
+const CATEGORY_LABELS: Record<string, string> =
 {
-    id: number
-    timestamp: string
-    actor: string
-    actorRole: string
-    action: string
-    category: string
-    entity: string
-    entityId: string
-    result: 'SUCCESS' | 'FAILURE'
-    ipAddress: string
-    description: string
-    details: string
+    InfrastructureDocument: 'Документы',
+    AutomationJob: 'Выполнение работ',
+    Server: 'Серверы',
+    ExecutionAct: 'Электронные акты',
+    User: 'Пользователи',
+    AutomationScenario: 'Сценарии'
 }
 
-const events = ref<AuditEvent[]>(
-[
-    {
-        id: 1,
-        timestamp: '05.11.2026 09:42:18',
-        actor: 'Иванов И.И.',
-        actorRole: 'INITIATOR',
-        action: 'Создание документа',
-        category: 'DOCUMENT',
-        entity: 'Документ DOC-0007',
-        entityId: 'DOC-0007',
-        result: 'SUCCESS',
-        ipAddress: '192.168.1.105',
-        description: 'Создан новый документ на изменение инфраструктуры.',
-        details: 'Пользователь создал документ «Обновление Nginx на web-01».'
-    },
-    {
-        id: 2,
-        timestamp: '05.11.2026 09:45:03',
-        actor: 'Иванов И.И.',
-        actorRole: 'INITIATOR',
-        action: 'Отправка на согласование',
-        category: 'DOCUMENT',
-        entity: 'Документ DOC-0007',
-        entityId: 'DOC-0007',
-        result: 'SUCCESS',
-        ipAddress: '192.168.1.105',
-        description: 'Документ отправлен на рассмотрение.',
-        details: 'Статус документа изменён с DRAFT на PENDING_APPROVAL.'
-    },
-    {
-        id: 3,
-        timestamp: '05.11.2026 10:12:41',
-        actor: 'Петров П.П.',
-        actorRole: 'APPROVER',
-        action: 'Согласование документа',
-        category: 'APPROVAL',
-        entity: 'Документ DOC-0005',
-        entityId: 'DOC-0005',
-        result: 'SUCCESS',
-        ipAddress: '192.168.1.110',
-        description: 'Документ успешно согласован.',
-        details: 'Статус документа изменён с PENDING_APPROVAL на APPROVED.'
-    },
-    {
-        id: 4,
-        timestamp: '05.11.2026 10:25:16',
-        actor: 'Сидоров С.С.',
-        actorRole: 'SYSADMIN',
-        action: 'Запуск выполнения',
-        category: 'EXECUTION',
-        entity: 'Задание EXEC-0004',
-        entityId: 'EXEC-0004',
-        result: 'SUCCESS',
-        ipAddress: '192.168.1.120',
-        description: 'Запущен сценарий обновления системных пакетов.',
-        details: 'Для выполнения задания использован документ DOC-0005. Целевой сервер: web-02.'
-    },
-    {
-        id: 5,
-        timestamp: '05.11.2026 10:28:52',
-        actor: 'SYSTEM',
-        actorRole: 'SYSTEM',
-        action: 'Завершение выполнения',
-        category: 'EXECUTION',
-        entity: 'Задание EXEC-0004',
-        entityId: 'EXEC-0004',
-        result: 'FAILURE',
-        ipAddress: '127.0.0.1',
-        description: 'Выполнение задания завершилось с ошибкой.',
-        details: 'Ansible вернул ненулевой код завершения. Подробности доступны в журнале выполнения.'
-    },
-    {
-        id: 6,
-        timestamp: '05.11.2026 10:35:09',
-        actor: 'Сидоров С.С.',
-        actorRole: 'SYSADMIN',
-        action: 'Создание электронного акта',
-        category: 'ACT',
-        entity: 'Акт ACT-0003',
-        entityId: 'ACT-0003',
-        result: 'SUCCESS',
-        ipAddress: '192.168.1.120',
-        description: 'Сформирован электронный акт по результатам выполнения.',
-        details: 'Создан акт ACT-0003 на основании документа DOC-0005 и задания EXEC-0004.'
-    },
-    {
-        id: 7,
-        timestamp: '05.11.2026 11:02:33',
-        actor: 'Администратор',
-        actorRole: 'ADMIN',
-        action: 'Изменение роли пользователя',
-        category: 'USER',
-        entity: 'Пользователь user-004',
-        entityId: 'user-004',
-        result: 'SUCCESS',
-        ipAddress: '192.168.1.100',
-        description: 'Изменена роль пользователя.',
-        details: 'Роль пользователя изменена с INITIATOR на SYSADMIN.'
-    },
-    {
-        id: 8,
-        timestamp: '05.11.2026 11:15:47',
-        actor: 'Администратор',
-        actorRole: 'ADMIN',
-        action: 'Изменение сервера',
-        category: 'SERVER',
-        entity: 'Сервер web-01',
-        entityId: 'web-01',
-        result: 'SUCCESS',
-        ipAddress: '192.168.1.100',
-        description: 'Обновлены сведения об инфраструктурном объекте.',
-        details: 'Изменено описание сервера web-01.'
-    }
-])
+const ACTION_LABELS: Record<string, string> =
+{
+    document_created: 'Создание документа',
+    document_updated: 'Изменение документа',
+    document_submitted: 'Отправка на согласование',
+    document_approved: 'Согласование документа',
+    document_rejected: 'Отклонение документа',
+    automation_created: 'Создание задания',
+    automation_started: 'Запуск выполнения',
+    automation_completed: 'Завершение выполнения',
+    automation_failed: 'Ошибка выполнения',
+    server_created: 'Создание сервера',
+    server_updated: 'Изменение сервера',
+    server_deleted: 'Удаление сервера',
+    scenario_created: 'Создание сценария',
+    scenario_updated: 'Изменение сценария',
+    user_created: 'Создание пользователя',
+    user_updated: 'Изменение пользователя',
+    user_roles_updated: 'Изменение ролей пользователя',
+    user_deleted: 'Удаление пользователя'
+}
+
+const auditLogs = ref<AuditLogResponse[]>([])
+
+const isLoading = ref(false)
+const errorMessage = ref('')
 
 const searchQuery = ref('')
 const selectedCategory = ref('ALL')
 const selectedResult = ref('ALL')
-const selectedEvent = ref<AuditEvent | null>(events.value[0])
+const selectedEvent = ref<AuditLogResponse | null>(null)
 
-const categories =
-[
-    { value: 'ALL', label: 'Все события' },
-    { value: 'DOCUMENT', label: 'Документы' },
-    { value: 'APPROVAL', label: 'Согласование' },
-    { value: 'EXECUTION', label: 'Выполнение работ' },
-    { value: 'ACT', label: 'Электронные акты' },
-    { value: 'SERVER', label: 'Серверы' },
-    { value: 'USER', label: 'Пользователи' }
-]
+async function loadAuditLogs()
+{
+    isLoading.value = true
+    errorMessage.value = ''
+
+    try
+    {
+        auditLogs.value = await getAuditLogs()
+
+        if (auditLogs.value.length > 0)
+        {
+            selectedEvent.value = auditLogs.value[0]
+        }
+    }
+    catch (error)
+    {
+        errorMessage.value = error instanceof Error
+            ? error.message
+            : 'Не удалось загрузить журнал аудита.'
+    }
+    finally
+    {
+        isLoading.value = false
+    }
+}
+
+onMounted(loadAuditLogs)
+
+const categoryOptions = computed(() =>
+{
+    const usedCategories = new Set(
+        auditLogs.value.map(log => log.entity_type)
+    )
+
+    return Array.from(usedCategories).map(category =>
+    ({
+        value: category,
+        label: getCategoryLabel(category)
+    }))
+})
 
 const filteredEvents = computed(() =>
 {
     const query = searchQuery.value.toLowerCase().trim()
 
-    return events.value.filter(event =>
+    return auditLogs.value.filter(event =>
     {
         const matchesSearch =
-            event.actor.toLowerCase().includes(query) ||
+            (event.actor_name ?? '').toLowerCase().includes(query) ||
             event.action.toLowerCase().includes(query) ||
-            event.entity.toLowerCase().includes(query) ||
-            event.entityId.toLowerCase().includes(query)
+            (event.entity_title ?? '').toLowerCase().includes(query)
 
         const matchesCategory =
             selectedCategory.value === 'ALL' ||
-            event.category === selectedCategory.value
+            event.entity_type === selectedCategory.value
 
         const matchesResult =
             selectedResult.value === 'ALL' ||
-            event.result === selectedResult.value
+            getEventResult(event) === selectedResult.value
 
         return matchesSearch && matchesCategory && matchesResult
     })
 })
+
+function getActionLabel(action: string)
+{
+    if (ACTION_LABELS[action])
+    {
+        return ACTION_LABELS[action]
+    }
+
+    const words = action.replace(/_/g, ' ').split(' ')
+
+    return words
+        .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+        .join(' ')
+}
+
+function getCategoryLabel(category: string)
+{
+    return CATEGORY_LABELS[category] ?? category
+}
+
+function getEventResult(event: AuditLogResponse): 'SUCCESS' | 'FAILURE'
+{
+    const action = event.action.toLowerCase()
+
+    if (action.includes('fail') || action.includes('reject') || action.includes('error'))
+    {
+        return 'FAILURE'
+    }
+
+    return 'SUCCESS'
+}
 
 function getResultLabel(result: string)
 {
     return result === 'SUCCESS' ? 'Успешно' : 'Ошибка'
 }
 
-function getCategoryLabel(category: string)
+function formatDate(timestamp: string)
 {
-    const item = categories.find(item => item.value === category)
-    return item?.label ?? category
+    const date = new Date(timestamp)
+
+    if (Number.isNaN(date.getTime()))
+    {
+        return timestamp
+    }
+
+    return date.toLocaleDateString('ru-RU',
+    {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+    })
 }
 
-function selectEvent(event: AuditEvent)
+function formatTime(timestamp: string)
+{
+    const date = new Date(timestamp)
+
+    if (Number.isNaN(date.getTime()))
+    {
+        return timestamp
+    }
+
+    return date.toLocaleTimeString('ru-RU',
+    {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit'
+    })
+}
+
+function getEntityLabel(event: AuditLogResponse)
+{
+    return event.entity_title ?? `${getCategoryLabel(event.entity_type)} ${event.entity_id ?? ''}`.trim()
+}
+
+function humanizeDetailKey(key: string)
+{
+    const words = key.replace(/_/g, ' ').split(' ')
+
+    return words
+        .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+        .join(' ')
+}
+
+function selectEvent(event: AuditLogResponse)
 {
     selectedEvent.value = event
 }
@@ -199,156 +210,159 @@ function selectEvent(event: AuditEvent)
             </div>
         </div>
 
-        <div class="filters">
-            <input
-                v-model="searchQuery"
-                type="text"
-                placeholder="Поиск по пользователю, действию или объекту"
-            >
+        <div v-if="isLoading" class="status-message">
+            Загрузка журнала аудита...
+        </div>
 
-            <select v-model="selectedCategory">
-                <option
-                    v-for="category in categories"
-                    :key="category.value"
-                    :value="category.value"
+        <div v-else-if="errorMessage" class="status-message error">
+            {{ errorMessage }}
+        </div>
+
+        <template v-else>
+            <div class="filters">
+                <input
+                    v-model="searchQuery"
+                    type="text"
+                    placeholder="Поиск по пользователю, действию или объекту"
                 >
-                    {{ category.label }}
-                </option>
-            </select>
 
-            <select v-model="selectedResult">
-                <option value="ALL">Любой результат</option>
-                <option value="SUCCESS">Успешно</option>
-                <option value="FAILURE">Ошибка</option>
-            </select>
-        </div>
+                <select v-model="selectedCategory">
+                    <option value="ALL">Все категории</option>
+                    <option
+                        v-for="category in categoryOptions"
+                        :key="category.value"
+                        :value="category.value"
+                    >
+                        {{ category.label }}
+                    </option>
+                </select>
 
-        <div class="audit-layout">
-            <section class="events-section">
-                <div class="section-header">
-                    <h2>События</h2>
-                    <span>Найдено: {{ filteredEvents.length }}</span>
-                </div>
+                <select v-model="selectedResult">
+                    <option value="ALL">Любой результат</option>
+                    <option value="SUCCESS">Успешно</option>
+                    <option value="FAILURE">Ошибка</option>
+                </select>
+            </div>
 
-                <div class="table-wrapper">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Дата и время</th>
-                                <th>Пользователь</th>
-                                <th>Действие</th>
-                                <th>Объект</th>
-                                <th>Результат</th>
-                            </tr>
-                        </thead>
-
-                        <tbody>
-                            <tr
-                                v-for="event in filteredEvents"
-                                :key="event.id"
-                                :class="{ selected: selectedEvent?.id === event.id }"
-                                @click="selectEvent(event)"
-                            >
-                                <td class="date-cell">{{ event.timestamp }}</td>
-                                <td>{{ event.actor }}</td>
-                                <td>{{ event.action }}</td>
-                                <td>{{ event.entity }}</td>
-                                <td>
-                                    <span
-                                        class="result"
-                                        :class="event.result.toLowerCase()"
-                                    >
-                                        {{ getResultLabel(event.result) }}
-                                    </span>
-                                </td>
-                            </tr>
-
-                            <tr v-if="filteredEvents.length === 0">
-                                <td colspan="5" class="empty-state">
-                                    События не найдены
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </section>
-
-            <aside class="details-panel">
-                <div class="section-header">
-                    <h2>Информация о событии</h2>
-                </div>
-
-                <div v-if="selectedEvent" class="event-details">
-                    <div class="detail-field">
-                        <span>Дата и время</span>
-                        <strong>{{ selectedEvent.timestamp }}</strong>
+            <div class="audit-layout">
+                <section class="events-section">
+                    <div class="section-header">
+                        <h2>События</h2>
+                        <span>Найдено: {{ filteredEvents.length }}</span>
                     </div>
 
-                    <div class="detail-field">
-                        <span>Пользователь</span>
-                        <strong>{{ selectedEvent.actor }}</strong>
+                    <div class="table-wrapper">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Дата</th>
+                                    <th>Время</th>
+                                    <th>Пользователь</th>
+                                    <th>Действие</th>
+                                    <th>Объект</th>
+                                    <th>Результат</th>
+                                </tr>
+                            </thead>
+
+                            <tbody>
+                                <tr
+                                    v-for="event in filteredEvents"
+                                    :key="event.id"
+                                    :class="{ selected: selectedEvent?.id === event.id }"
+                                    @click="selectEvent(event)"
+                                >
+                                    <td class="date-cell">{{ formatDate(event.created_at) }}</td>
+                                    <td class="time-cell">{{ formatTime(event.created_at) }}</td>
+                                    <td>{{ event.actor_name ?? '—' }}</td>
+                                    <td>{{ getActionLabel(event.action) }}</td>
+                                    <td>{{ getEntityLabel(event) }}</td>
+                                    <td>
+                                        <span
+                                            class="result"
+                                            :class="getEventResult(event).toLowerCase()"
+                                        >
+                                            {{ getResultLabel(getEventResult(event)) }}
+                                        </span>
+                                    </td>
+                                </tr>
+
+                                <tr v-if="filteredEvents.length === 0">
+                                    <td colspan="6" class="empty-state">
+                                        События не найдены
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <aside class="details-panel">
+                    <div class="section-header">
+                        <h2>Информация о событии</h2>
                     </div>
 
-                    <div class="detail-field">
-                        <span>Роль</span>
-                        <strong>{{ selectedEvent.actorRole }}</strong>
+                    <div v-if="selectedEvent" class="event-details">
+                        <div class="detail-field">
+                            <span>Дата</span>
+                            <strong>{{ formatDate(selectedEvent.created_at) }}</strong>
+                        </div>
+
+                        <div class="detail-field">
+                            <span>Время</span>
+                            <strong>{{ formatTime(selectedEvent.created_at) }}</strong>
+                        </div>
+
+                        <div class="detail-field">
+                            <span>Пользователь</span>
+                            <strong>{{ selectedEvent.actor_name ?? '—' }}</strong>
+                        </div>
+
+                        <div class="detail-field">
+                            <span>Действие</span>
+                            <strong>{{ getActionLabel(selectedEvent.action) }}</strong>
+                        </div>
+
+                        <div class="detail-field">
+                            <span>Категория</span>
+                            <strong>{{ getCategoryLabel(selectedEvent.entity_type) }}</strong>
+                        </div>
+
+                        <div class="detail-field">
+                            <span>Объект</span>
+                            <strong>{{ getEntityLabel(selectedEvent) }}</strong>
+                        </div>
+
+                        <div class="detail-field">
+                            <span>Идентификатор объекта</span>
+                            <strong>{{ selectedEvent.entity_id ?? '—' }}</strong>
+                        </div>
+
+                        <div class="detail-field">
+                            <span>Результат</span>
+                            <strong :class="getEventResult(selectedEvent).toLowerCase()">
+                                {{ getResultLabel(getEventResult(selectedEvent)) }}
+                            </strong>
+                        </div>
+
+                        <div v-if="selectedEvent.details" class="detail-field description-field">
+                            <span>Подробности</span>
+                            <p v-for="(value, key) in selectedEvent.details" :key="key">
+                                {{ humanizeDetailKey(String(key)) }}: {{ value }}
+                            </p>
+                        </div>
                     </div>
 
-                    <div class="detail-field">
-                        <span>Действие</span>
-                        <strong>{{ selectedEvent.action }}</strong>
+                    <div v-else class="empty-details">
+                        Выберите событие из списка.
                     </div>
 
-                    <div class="detail-field">
-                        <span>Категория</span>
-                        <strong>{{ getCategoryLabel(selectedEvent.category) }}</strong>
+                    <div class="readonly-note">
+                        Журнал аудита доступен только для просмотра.
+                        Записи не могут быть изменены или удалены через интерфейс.
                     </div>
-
-                    <div class="detail-field">
-                        <span>Объект</span>
-                        <strong>{{ selectedEvent.entity }}</strong>
-                    </div>
-
-                    <div class="detail-field">
-                        <span>Идентификатор объекта</span>
-                        <strong>{{ selectedEvent.entityId }}</strong>
-                    </div>
-
-                    <div class="detail-field">
-                        <span>Результат</span>
-                        <strong
-                            :class="selectedEvent.result.toLowerCase()"
-                        >
-                            {{ getResultLabel(selectedEvent.result) }}
-                        </strong>
-                    </div>
-
-                    <div class="detail-field">
-                        <span>IP-адрес</span>
-                        <strong>{{ selectedEvent.ipAddress }}</strong>
-                    </div>
-
-                    <div class="detail-field description-field">
-                        <span>Описание</span>
-                        <p>{{ selectedEvent.description }}</p>
-                    </div>
-
-                    <div class="detail-field description-field">
-                        <span>Подробности</span>
-                        <p>{{ selectedEvent.details }}</p>
-                    </div>
-                </div>
-
-                <div v-else class="empty-details">
-                    Выберите событие из списка.
-                </div>
-
-                <div class="readonly-note">
-                    Журнал аудита доступен только для просмотра.
-                    Записи не могут быть изменены или удалены через интерфейс.
-                </div>
-            </aside>
-        </div>
+                </aside>
+            </div>
+        </template>
     </div>
 </template>
 
@@ -379,6 +393,22 @@ function selectEvent(event: AuditEvent)
     margin: 0;
     color: var(--color-muted);
     font-size: 14px;
+}
+
+.status-message
+{
+    padding: 12px 16px;
+    border: 1px solid var(--color-border);
+    background: white;
+    color: var(--color-muted);
+    font-size: 13px;
+}
+
+.status-message.error
+{
+    color: #963d3d;
+    border-color: #d9aaaa;
+    background: #f9eeee;
 }
 
 .filters
@@ -485,7 +515,8 @@ tbody tr.selected
     background: #e9edf1;
 }
 
-.date-cell
+.date-cell,
+.time-cell
 {
     white-space: nowrap;
 }

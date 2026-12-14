@@ -65,23 +65,6 @@ def seed_users(session):
         existing_user.last_name = user_data['last_name']
         existing_user.roles = user_roles
 
-def seed_servers(session):
-    servers = load_json('servers.json')
-
-    for server_data in servers:
-        existing_server = session.scalar(
-            select(Server).where(
-                Server.hostname == server_data['hostname']
-            )
-        )
-
-        if existing_server is None:
-            session.add(Server(**server_data))
-        else:
-            existing_server.ip_address = server_data['ip_address']
-            existing_server.description = server_data['description']
-            existing_server.status = server_data['status']
-
 def seed_documents(session):
     documents = load_json('infrastructure_documents.json')
 
@@ -484,9 +467,6 @@ def seed():
             session.flush()
 
             seed_users(session)
-            session.flush()
-
-            seed_servers(session)
             session.flush()
 
             seed_documents(session)
