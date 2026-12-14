@@ -107,10 +107,11 @@ def build_inventory(servers: list) -> str:
     ]
 
     for server in servers:
-        ip_address = server.ip_address.split('/')[0].strip()
+        hostname = getattr(server, 'hostname', None)
+        host = hostname or server.ip_address.split('/')[0].strip()
 
         inventory_content.append(
-            f'{server.hostname} ansible_host={ip_address}'
+            f'{server.hostname} ansible_host={host}'
         )
 
     inventory_content.extend([

@@ -97,13 +97,14 @@ export async function approveDocumentRequest(documentId: number): Promise<Docume
     return result
 }
 
-export async function rejectDocumentRequest(documentId: number): Promise<Document>
+export async function rejectDocumentRequest(documentId: number, reason: string): Promise<Document>
 {
     const response = await authorizedFetch(`/api/v1/documents/${documentId}/reject`,
     {
         method: 'POST',
         headers:
         {
+            'Content-Type': 'application/json',
             'Authorization': `Bearer ${getAccessToken()}`
         },
         body: JSON.stringify(

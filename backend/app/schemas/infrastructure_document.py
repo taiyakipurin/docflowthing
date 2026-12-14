@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 from enum import StrEnum
 
 from datetime import datetime
@@ -35,3 +35,15 @@ class DocumentResponse(BaseModel):
     approved_at: datetime | None
     rejected_at: datetime | None
     author_name: str
+    servers: list[str] = Field(default_factory=list)
+
+    @field_validator('servers', mode='before')
+    @classmethod
+    def extract_server_hostnames(cls, value):
+        if not value:
+            return []
+
+        return [
+            server.hostname if hasattr(server, 'hostname') else str(server)
+            for server in value
+        ]

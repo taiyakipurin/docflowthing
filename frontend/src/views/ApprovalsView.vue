@@ -23,9 +23,11 @@ onMounted(async () =>
     {
         documents.value = await getDocuments()
 
-        if (documents.value.length > 0)
+        const firstPending = filteredDocuments.value[0]
+
+        if (firstPending)
         {
-            selectedDocumentId.value =  documents.value[0].id
+            selectedDocumentId.value = firstPending.id
         }
     }
     catch (error)
@@ -59,10 +61,15 @@ const filteredDocuments = computed(() =>
 
 const selectedDocument = computed(() =>
 {
-    return documents.value.find(
+    return filteredDocuments.value.find(
         document => document.id === selectedDocumentId.value
     ) ?? null
 })
+
+function formatDate(date: string): string
+{
+    return new Date(date).toLocaleDateString('ru-RU')
+}
 
 function selectDocument(id: number)
 {
@@ -149,6 +156,10 @@ function getStatusLabel(status: string)
             </div>
         </div>
 
+        <div v-if="errorMessage" class="error-message">
+            {{ errorMessage }}
+        </div>
+
         <div class="approval-layout">
             <section class="queue-section">
                 <div class="section-heading">
@@ -176,8 +187,8 @@ function getStatusLabel(status: string)
                         @click="selectDocument(document.id)"
                     >
                         <div class="document-item-top">
-                            <strong>{{ document.number }}</strong>
-                            <span>{{ document.createdAt }}</span>
+                            <strong>№ {{ document.id }}</strong>
+                            <span>{{ formatDate(document.created_at) }}</span>
                         </div>
 
                         <div class="document-title">
@@ -185,13 +196,13 @@ function getStatusLabel(status: string)
                         </div>
 
                         <div class="document-author">
-                            Автор: {{ document.author }}
+                            Автор: {{ document.author_name }}
                         </div>
                     </button>
                 </div>
 
                 <div v-else class="empty-state">
-                    Нет документов, ожидающих согласования.
+                    Нет записей на рассмотрение
                 </div>
             </section>
 
@@ -200,7 +211,7 @@ function getStatusLabel(status: string)
                     <div class="details-heading">
                         <div>
                             <span class="document-number">
-                                {{ selectedDocument.number }}
+                                № {{ selectedDocument.id }}
                             </span>
 
                             <h2>{{ selectedDocument.title }}</h2>
@@ -215,12 +226,12 @@ function getStatusLabel(status: string)
                         <div class="info-grid">
                             <div>
                                 <span>Автор</span>
-                                <strong>{{ selectedDocument.author }}</strong>
+                                <strong>{{ selectedDocument.author_name }}</strong>
                             </div>
 
                             <div>
                                 <span>Дата создания</span>
-                                <strong>{{ selectedDocument.createdAt }}</strong>
+                                <strong>{{ formatDate(selectedDocument.created_at) }}</strong>
                             </div>
                         </div>
 
@@ -237,7 +248,7 @@ function getStatusLabel(status: string)
                         <div class="detail-block">
                             <h3>Целевые серверы</h3>
 
-                            <ul>
+                            <ul v-if="selectedDocument.servers?.length">
                                 <li
                                     v-for="server in selectedDocument.servers"
                                     :key="server"
@@ -245,6 +256,10 @@ function getStatusLabel(status: string)
                                     {{ server }}
                                 </li>
                             </ul>
+
+                            <p v-else class="empty-servers">
+                                Целевые серверы не указаны
+                            </p>
                         </div>
 
                         <div class="decision-section">
@@ -284,7 +299,11 @@ function getStatusLabel(status: string)
                 </template>
 
                 <div v-else class="empty-details">
-                    Выберите документ из очереди согласования.
+                    {{
+                        filteredDocuments.length
+                            ? 'Выберите документ из очереди согласования.'
+                            : 'Нет записей на рассмотрение'
+                    }}
                 </div>
             </section>
         </div>
@@ -295,6 +314,16 @@ function getStatusLabel(status: string)
 .approvals-view
 {
     max-width: 1500px;
+}
+
+.error-message
+{
+    margin-bottom: 16px;
+    padding: 10px 14px;
+    color: #a22d2d;
+    background: #fdf0f0;
+    border: 1px solid #e3bcbc;
+    font-size: 13px;
 }
 
 .page-heading
@@ -568,5 +597,12 @@ function getStatusLabel(status: string)
     min-height: 500px;
     align-items: center;
     justify-content: center;
+}
+
+.empty-servers
+{
+    margin: 0;
+    color: var(--color-muted);
+    font-size: 13px;
 }
 </style>

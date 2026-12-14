@@ -157,4 +157,5 @@ export interface Document
     created_at: string
     updated_at: string | null
     author_name: string
+    servers?: string[] | null
 }
