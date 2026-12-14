@@ -21,6 +21,7 @@ from app.core.exceptions import (
 )
 
 from app.core.handlers import (
+    generic_exception_handler,
     user_not_found_handler,
     user_already_exists_handler,
     role_not_found_handler,
@@ -71,6 +72,7 @@ def create_app():
     app.add_exception_handler(JobStateError, job_state_error_handler)
     app.add_exception_handler(JobAccessDeniedError, job_access_denied_error_handler)
     app.add_exception_handler(JobNotFoundError, job_not_found_handler)
+    app.add_exception_handler(Exception, generic_exception_handler)
 
     api_v1 = APIRouter(prefix="/api/v1")
 

@@ -179,3 +179,15 @@ async def job_not_found_handler(
         content={'detail': 'Job not found'}
     )
 
+#generic
+async def generic_exception_handler(
+        request: Request,
+        exc: Exception
+) -> JSONResponse:
+    status_code = getattr(exc, 'status_code', 500)
+
+    return JSONResponse(
+        status_code=status_code if isinstance(status_code, int) and 100 <= status_code <= 599 else 500,
+        content={'detail': str(exc) or 'Internal server error'}
+    )
+

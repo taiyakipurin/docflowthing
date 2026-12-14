@@ -36,7 +36,7 @@ class JobServerResult(Base):
 
     server_id: Mapped[int] = mapped_column(
         BigInteger,
-        ForeignKey('servers.id'),
+        ForeignKey('servers.id', ondelete='CASCADE'),
         nullable=False
     )
 

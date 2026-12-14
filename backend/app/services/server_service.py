@@ -98,6 +98,12 @@ def delete_server(db: Session, server_id: int, user: User) -> ServerResponse:
             user_id=user.id
         )
 
+        for job_result in list(server.job_results):
+            db.delete(job_result)
+
+        for document in list(server.documents):
+            document.servers.remove(server)
+
         db.delete(server)
         db.commit()
     except Exception:
