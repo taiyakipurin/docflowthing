@@ -10,11 +10,12 @@ from app.services.job_service import (
     get_job as get_job_service,
     get_jobs as get_jobs_service,
     create_job as create_job_service,
-    run_job as run_job_service,
     get_job_results as get_job_results_service
 )
 from app.core.database import get_db
 from app.api.dependencies import get_current_user
+from app.core.exceptions import DocumentStateError
+from app.tasks.automation_tasks import run_job_task
 
 router = APIRouter(prefix='/automation-job', tags=['Job'])
 
@@ -36,7 +37,15 @@ def create_job(
 
 @router.post('/{job_id}/run', response_model=AutomationJobResponse)
 def run_job(job_id: int, db: Session = Depends(get_db)) -> AutomationJobResponse:
-    return run_job_service(job_id, db)
+    job = get_job_service(job_id, db)
+
+    if job.status != 'pending':
+        raise DocumentStateError
+
+    run_job_task.delay(job_id)
+
+    return AutomationJobResponse.model_validate(job)
+
 
 @router.get('/{job_id}/results', response_model=list[JobServerResultResponse])
 def get_job_results(

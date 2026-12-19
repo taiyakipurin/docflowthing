@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, onUnmounted, reactive } from 'vue'
-import { getJobs, getJobResults, createJob, runJob } from '../api/jobs'
+import { computed, onMounted, ref, onUnmounted } from 'vue'
+import { getJobs, getJobResults, createJob, runJob, getJob } from '../api/jobs'
 import { getDocuments } from '../api/document'
 import { getScenarios } from '../api/scenario'
-import { getServers, createServer } from '../api/server'
-import type { AutomationJob, JobServerResult, AutomationScenario, Document, ServerResponse } from '../api/types'
+import type { AutomationJob, JobServerResult, AutomationScenario, Document } from '../api/types'
 
 type ExecutionStatus =
     'QUEUED' |
@@ -29,8 +28,6 @@ interface Execution
 const executions = ref<Execution[]>([])
 const serverResults = ref<JobServerResult[]>([])
 
-const searchQuery = ref('')
-const selectedStatus = ref('')
 const selectedExecutionId = ref<number | null>(null)
 
 const isLoading = ref(false)
@@ -39,21 +36,9 @@ const errorMessage = ref<string | null>(null)
 const resultsError = ref<string | null>(null)
 
 const availableDocuments = ref<Document[]>([])
-const availableServers = ref<ServerResponse[]>([])
 
-const selectedTargetServerIds = ref<number[]>([])
-
-const showAddServerForm = ref(false)
-const isAddingServer = ref(false)
-const addServerError = ref<string | null>(null)
-
-const newServer = reactive({
-    hostname: '',
-    ip_address: '',
-    server_type: 'OTHER',
-    os: '',
-    description: ''
-})
+const selectedLaunchDocumentId = ref<number | null>(null)
+const isLaunchModalOpen = ref(false)
 
 const scenarios = ref<AutomationScenario[]>([])
 const selectedScenarioId = ref<number | null>(null)
@@ -62,24 +47,55 @@ const isLaunching = ref<number | null>(null)
 const launchError = ref<string | null>(null)
 const launchSuccess = ref<string | null>(null)
 
+const activeJobIds = ref<number[]>([])
+
 let isRefreshing = false
 let refreshTimer: ReturnType<typeof setInterval> | null = null
+
+const POLL_INTERVAL_MS = 3000
+const MAX_POLL_ATTEMPTS = 100
+const TERMINAL_JOB_STATUSES = new Set(['completed', 'failed', 'cancelled'])
+
+function sleep(ms: number)
+{
+    return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+async function pollUntilFinished(jobId: number): Promise<AutomationJob>
+{
+    for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt++)
+    {
+        await sleep(POLL_INTERVAL_MS)
+
+        const job = await getJob(jobId)
+
+        if (selectedExecutionId.value === jobId)
+        {
+            executions.value = (await getJobs()).map(mapJob)
+            await loadJobResults(jobId, false)
+        }
+
+        if (TERMINAL_JOB_STATUSES.has(job.status))
+        {
+            return job
+        }
+    }
+
+    throw new Error(`Работа ${jobId} не завершилась за отведённое время`)
+}
 
 async function loadLaunchData()
 {
     try
     {
-        const [documents, scenarioList, servers] = await Promise.all([
+        const [documents, scenarioList] = await Promise.all([
             getDocuments(),
-            getScenarios(),
-            getServers()
+            getScenarios()
         ])
 
         availableDocuments.value = documents.filter(
             document => document.status === 'approved'
         )
-
-        availableServers.value = servers
 
         scenarios.value = scenarioList.filter(
             scenario => scenario.is_active
@@ -89,12 +105,76 @@ async function loadLaunchData()
         {
             selectedScenarioId.value = scenarios.value[0]?.id ?? null
         }
+
+        if (
+            !availableDocuments.value.some(
+                document => document.id === selectedLaunchDocumentId.value
+            )
+        )
+        {
+            selectedLaunchDocumentId.value = availableDocuments.value[0]?.id ?? null
+        }
     }
     catch (error)
     {
         launchError.value = error instanceof Error
             ? error.message
             : 'Не удалось загрузить документы и сценарии'
+    }
+}
+
+const selectedLaunchDocument = computed(() =>
+{
+    return availableDocuments.value.find(
+        document => document.id === selectedLaunchDocumentId.value
+    ) ?? null
+})
+
+function selectLaunchDocument(documentId: number)
+{
+    selectedLaunchDocumentId.value = documentId
+}
+
+function openLaunchModal()
+{
+    isLaunchModalOpen.value = true
+}
+
+function closeLaunchModal()
+{
+    isLaunchModalOpen.value = false
+}
+
+async function confirmLaunch()
+{
+    isLaunchModalOpen.value = false
+
+    if (selectedLaunchDocumentId.value !== null)
+    {
+        await launchDocument(selectedLaunchDocumentId.value)
+    }
+}
+
+async function announceCompletion(jobId: number)
+{
+    try
+    {
+        const finishedJob = await pollUntilFinished(jobId)
+
+        if (finishedJob.status === 'completed')
+            launchSuccess.value = `Работа ${jobId} успешно завершена.`
+        else
+            launchError.value = `Работа ${jobId} завершилась со статусом: ${finishedJob.status}`
+    }
+    catch (error)
+    {
+        launchError.value = error instanceof Error
+            ? error.message
+            : `Не удалось отследить работу ${jobId}`
+    }
+    finally
+    {
+        activeJobIds.value = activeJobIds.value.filter(id => id !== jobId)
     }
 }
 
@@ -114,27 +194,20 @@ async function launchDocument(documentId: number)
     {
         const job = await createJob({
             document_id: documentId,
-            scenario_id: selectedScenarioId.value,
-            server_ids: selectedTargetServerIds.value
+            scenario_id: selectedScenarioId.value
         })
 
         selectedExecutionId.value = job.id
 
         await refreshData()
 
-        const result = await runJob(job.id)
+        await runJob(job.id)
 
-        await refreshData()
+        isLaunching.value = null
 
-        if (result.status === 'completed')
-        {
-            launchSuccess.value = `Работа ${job.id} успешно завершена.`
-        }
-        else
-        {
-            launchError.value =
-                `Работа ${job.id} завершилась со статусом: ${result.status}`
-        }
+        activeJobIds.value.push(job.id)
+
+        void announceCompletion(job.id)
     }
     catch (error)
     {
@@ -150,62 +223,6 @@ async function launchDocument(documentId: number)
     }
 }
 
-function toggleTargetServer(serverId: number)
-{
-    if (selectedTargetServerIds.value.includes(serverId))
-    {
-        selectedTargetServerIds.value =
-            selectedTargetServerIds.value.filter(id => id !== serverId)
-    }
-    else
-    {
-        selectedTargetServerIds.value.push(serverId)
-    }
-}
-
-async function saveNewServer()
-{
-    if (!newServer.hostname || !newServer.ip_address || !newServer.os)
-    {
-        addServerError.value = 'Заполните hostname, IP-адрес и ОС сервера'
-        return
-    }
-
-    isAddingServer.value = true
-    addServerError.value = null
-
-    try
-    {
-        await createServer({
-            hostname: newServer.hostname,
-            ip_address: newServer.ip_address,
-            server_type: newServer.server_type || 'OTHER',
-            os: newServer.os,
-            description: newServer.description || null
-        })
-
-        newServer.hostname = ''
-        newServer.ip_address = ''
-        newServer.server_type = 'OTHER'
-        newServer.os = ''
-        newServer.description = ''
-
-        showAddServerForm.value = false
-
-        await loadLaunchData()
-    }
-    catch (error)
-    {
-        addServerError.value = error instanceof Error
-            ? error.message
-            : 'Не удалось сохранить сервер'
-    }
-    finally
-    {
-        isAddingServer.value = false
-    }
-}
-
 function formatDate(value: string | null): string
 {
     if (!value)
@@ -214,6 +231,57 @@ function formatDate(value: string | null): string
     }
 
     return new Date(value).toLocaleString('ru-RU')
+}
+
+function formatShortDate(value: string | null): string
+{
+    if (!value)
+    {
+        return '—'
+    }
+
+    return new Date(value).toLocaleString(
+        'ru-RU',
+        { dateStyle: 'short', timeStyle: 'short' }
+    )
+}
+
+function getExecutionStatusClass(status: ExecutionStatus): string
+{
+    const classes: Record<ExecutionStatus, string> = {
+        QUEUED: 'status--queued',
+        RUNNING: 'status--running',
+        SUCCESS: 'status--success',
+        FAILED: 'status--failed',
+        CANCELLED: 'status--cancelled'
+    }
+
+    return classes[status]
+}
+
+function getDocumentStatusClass(status: Document['status']): string
+{
+    const classes: Record<Document['status'], string> = {
+        draft: '',
+        submitted: 'status--running',
+        approved: 'status--success',
+        rejected: 'status--failed'
+    }
+
+    return classes[status] ?? ''
+}
+
+function getServerResultClass(status: JobServerResult['status']): string
+{
+    const classes: Record<JobServerResult['status'], string> = {
+        pending: '',
+        running: 'status--running',
+        success: 'status--success',
+        failed: 'status--failed',
+        unreachable: 'status--unreachable'
+    }
+
+    return classes[status]
 }
 
 function mapExecutionStatus(
@@ -240,9 +308,9 @@ function mapJob(job: AutomationJob): Execution
         documentTitle: `Документ №${job.document_id}`,
         scenario: `Сценарий №${job.scenario_id}`,
         initiator: `Пользователь №${job.launched_by}`,
-        startedAt: formatDate(job.started_at),
+        startedAt: formatShortDate(job.started_at),
         finishedAt: job.finished_at
-            ? formatDate(job.finished_at)
+            ? formatShortDate(job.finished_at)
             : null,
         status: mapExecutionStatus(job.status)
     }
@@ -364,26 +432,6 @@ async function refreshData()
     }
 }
 
-const filteredExecutions = computed(() =>
-{
-    const query = searchQuery.value.toLowerCase()
-
-    return executions.value.filter(execution =>
-    {
-        const matchesSearch =
-            execution.number.toLowerCase().includes(query) ||
-            execution.documentNumber.toLowerCase().includes(query) ||
-            execution.documentTitle.toLowerCase().includes(query) ||
-            execution.scenario.toLowerCase().includes(query)
-
-        const matchesStatus =
-            !selectedStatus.value ||
-            execution.status === selectedStatus.value
-
-        return matchesSearch && matchesStatus
-    })
-})
-
 const selectedExecution = computed(() =>
 {
     return executions.value.find(
@@ -395,6 +443,18 @@ async function selectExecution(id: number)
 {
     selectedExecutionId.value = id
     await loadJobResults(id)
+}
+
+function getDocumentStatusLabel(status: Document['status']): string
+{
+    const labels: Record<Document['status'], string> = {
+        draft: 'Черновик',
+        submitted: 'На согласовании',
+        approved: 'Утверждён',
+        rejected: 'Отклонён'
+    }
+
+    return labels[status] ?? status
 }
 
 function getExecutionStatusLabel(status: ExecutionStatus): string
@@ -453,34 +513,9 @@ onUnmounted(() =>
             </div>
         </div>
 
-        <section class="filters-section">
-            <input
-                v-model="searchQuery"
-                type="text"
-                placeholder="Поиск по заданию, документу или сценарию..."
-            >
-
-            <select v-model="selectedStatus">
-                <option value="">Все статусы</option>
-                <option value="QUEUED">В очереди</option>
-                <option value="RUNNING">Выполняется</option>
-                <option value="SUCCESS">Успешно</option>
-                <option value="FAILED">Ошибка</option>
-                <option value="CANCELLED">Отменено</option>
-            </select>
-        </section>
-
-        <div v-if="isLoading" class="empty-state">
-            Загрузка заданий...
-        </div>
-
-        <div v-else-if="errorMessage" class="empty-state">
-            {{ errorMessage }}
-        </div>
-
         <section class="launch-section">
             <div class="section-heading">
-                <h2>Доступные документы</h2>
+                <h2>Запуск работы</h2>
                 <span>{{ availableDocuments.length }} документов</span>
             </div>
 
@@ -505,163 +540,148 @@ onUnmounted(() =>
                         {{ scenario.name }}
                     </option>
                 </select>
-            </div>
-
-            <section class="target-servers-section">
-                <div class="section-heading">
-                    <h2>Целевые серверы</h2>
-                    <span>Если ничего не выбрано, команда уйдёт всем серверам документа</span>
-                </div>
-
-                <div class="target-server-checkboxes">
-                    <label
-                        v-for="server in availableServers"
-                        :key="server.id"
-                        class="target-server-option"
-                    >
-                        <input
-                            type="checkbox"
-                            :checked="selectedTargetServerIds.includes(server.id)"
-                            @change="toggleTargetServer(server.id)"
-                        >
-                        {{ server.hostname }} ({{ server.ip_address }})
-                    </label>
-
-                    <div v-if="!availableServers.length" class="empty-state">
-                        Серверы не загружены.
-                    </div>
-                </div>
 
                 <button
                     type="button"
-                    class="add-server-toggle"
-                    @click="showAddServerForm = !showAddServerForm"
+                    class="btn btn--primary launch-button"
+                    :disabled="
+                        !selectedLaunchDocument ||
+                        selectedScenarioId === null ||
+                        isLaunching !== null
+                    "
+                    @click="openLaunchModal"
                 >
-                    {{ showAddServerForm ? 'Скрыть форму' : 'Добавить сервер' }}
+                    {{
+                        isLaunching !== null
+                            ? 'Запуск...'
+                            : 'Запустить работу'
+                    }}
                 </button>
+            </div>
 
-                <div v-if="showAddServerForm" class="add-server-form">
-                    <input
-                        v-model="newServer.hostname"
-                        type="text"
-                        placeholder="Hostname (например web-03)"
-                    >
-
-                    <input
-                        v-model="newServer.ip_address"
-                        type="text"
-                        placeholder="IP-адрес (например 192.0.2.40)"
-                    >
-
-                    <select v-model="newServer.server_type">
-                        <option value="WEB">WEB</option>
-                        <option value="DATABASE">DATABASE</option>
-                        <option value="APPLICATION">APPLICATION</option>
-                        <option value="OTHER">OTHER</option>
-                    </select>
-
-                    <input
-                        v-model="newServer.os"
-                        type="text"
-                        placeholder="ОС (например Ubuntu)"
-                    >
-
-                    <input
-                        v-model="newServer.description"
-                        type="text"
-                        placeholder="Описание (необязательно)"
-                    >
-
-                    <div class="add-server-actions">
-                        <button
-                            type="button"
-                            :disabled="isAddingServer"
-                            @click="saveNewServer"
-                        >
-                            {{ isAddingServer ? 'Сохранение...' : 'Сохранить сервер' }}
-                        </button>
-
-                        <button
-                            type="button"
-                            @click="showAddServerForm = false"
-                        >
-                            Отмена
-                        </button>
-                    </div>
-
-                    <div v-if="addServerError" class="launch-message error">
-                        {{ addServerError }}
-                    </div>
-                </div>
-            </section>
+            <div v-if="activeJobIds.length > 0" class="launch-message info">
+                В работе: {{ activeJobIds.map((id) => `#${id}`).join(', ') }}
+            </div>
 
             <div v-if="launchError" class="launch-message error">
                 {{ launchError }}
             </div>
 
-            <div v-if="launchSuccess" class="launch-message success">
+            <div v-else-if="launchSuccess" class="launch-message success">
                 {{ launchSuccess }}
             </div>
 
-            <table>
-                <thead>
-                    <tr>
-                        <th>Документ</th>
-                        <th>Автор</th>
-                        <th>Дата создания</th>
-                        <th>Действие</th>
-                    </tr>
-                </thead>
-
-                <tbody>
-                    <tr v-if="!availableDocuments.length">
-                        <td colspan="4" class="empty-state">
-                            Нет утверждённых документов для запуска.
-                        </td>
-                    </tr>
-
-                    <tr
+            <div class="document-layout">
+                <div class="document-list-section">
+                    <button
+                        type="button"
                         v-for="document in availableDocuments"
                         :key="document.id"
+                        class="document-item"
+                        :class="{ active: selectedLaunchDocumentId === document.id }"
+                        @click="selectLaunchDocument(document.id)"
                     >
-                        <td>
+                        <div class="document-item-top">
                             <strong>{{ document.title }}</strong>
-                            <div class="document-number">
-                                DOC-{{ document.id }}
-                            </div>
-                        </td>
 
-                        <td>{{ document.author_name }}</td>
-
-                        <td>
-                            {{ formatDate(document.created_at) }}
-                        </td>
-
-                        <td>
-                            <button
-                                type="button"
-                                :disabled="
-                                    selectedScenarioId === null ||
-                                    isLaunching !== null
-                                "
-                                @click="launchDocument(document.id)"
+                            <span
+                                class="status"
+                                :class="getDocumentStatusClass(document.status)"
                             >
-                                {{
-                                    isLaunching === document.id
-                                        ? 'Выполнение...'
-                                        : 'Запустить'
-                                }}
-                            </button>
-                        </td>
-                    </tr>
-                </tbody>
-            </table>
+                                {{ getDocumentStatusLabel(document.status) }}
+                            </span>
+                        </div>
 
-            <div
-                v-if="!scenarios.length"
-                class="empty-state"
-            >
-                Нет активных сценариев автоматизации.
+                        <div class="document-number cell-mono">
+                            DOC-{{ document.id }}
+                        </div>
+
+                        <div class="document-item-bottom">
+                            <span>{{ document.author_name }}</span>
+                            <span>{{ formatShortDate(document.created_at) }}</span>
+                        </div>
+                    </button>
+
+                    <div v-if="!availableDocuments.length" class="empty-state">
+                        Нет утверждённых документов для запуска.
+                    </div>
+                </div>
+
+                <aside class="document-details">
+                    <template v-if="selectedLaunchDocument">
+                        <div class="details-heading">
+                            <div>
+                                <span class="execution-number cell-mono">
+                                    DOC-{{ selectedLaunchDocument.id }}
+                                </span>
+                                <h3>{{ selectedLaunchDocument.title }}</h3>
+                            </div>
+
+                            <span
+                                class="status"
+                                :class="getDocumentStatusClass(selectedLaunchDocument.status)"
+                            >
+                                {{ getDocumentStatusLabel(selectedLaunchDocument.status) }}
+                            </span>
+                        </div>
+
+                        <div class="details-content">
+                            <section class="detail-section">
+                                <h3>Информация о документе</h3>
+
+                                <div class="info-grid">
+                                    <div>
+                                        <span>Автор</span>
+                                        <strong>{{ selectedLaunchDocument.author_name }}</strong>
+                                    </div>
+
+                                    <div>
+                                        <span>Дата создания</span>
+                                        <strong>{{ formatDate(selectedLaunchDocument.created_at) }}</strong>
+                                    </div>
+                                </div>
+                            </section>
+
+                            <section class="detail-section">
+                                <h3>Целевые серверы</h3>
+
+                                <div v-if="selectedLaunchDocument.servers?.length" class="server-tags">
+                                    <span
+                                        v-for="hostname in selectedLaunchDocument.servers"
+                                        :key="hostname"
+                                        class="server-tag cell-mono"
+                                    >
+                                        {{ hostname }}
+                                    </span>
+                                </div>
+
+                                <div v-else class="empty-state">
+                                    Серверы документа не заданы.
+                                </div>
+                            </section>
+
+                            <section class="detail-section">
+                                <h3>Обоснование</h3>
+
+                                <p class="justification-text">
+                                    {{ selectedLaunchDocument.justification || '—' }}
+                                </p>
+                            </section>
+
+                            <section v-if="selectedLaunchDocument.description" class="detail-section">
+                                <h3>Описание работ</h3>
+
+                                <p class="justification-text">
+                                    {{ selectedLaunchDocument.description }}
+                                </p>
+                            </section>
+                        </div>
+                    </template>
+
+                    <div v-else class="empty-details">
+                        Выберите документ из списка.
+                    </div>
+                </aside>
             </div>
         </section>
 
@@ -669,17 +689,24 @@ onUnmounted(() =>
             <section class="execution-list-section">
                 <div class="section-heading">
                     <h2>История запусков</h2>
-                    <span>{{ filteredExecutions.length }} записей</span>
+                    <span>{{ executions.length }} записей</span>
                 </div>
 
-                <div v-if="filteredExecutions.length" class="execution-list">
+                <div v-if="isLoading" class="empty-state">
+                    Загрузка заданий...
+                </div>
+
+                <div v-else-if="errorMessage" class="empty-state">
+                    {{ errorMessage }}
+                </div>
+
+                <div v-else-if="executions.length" class="execution-list">
                     <button
-                        v-for="execution in filteredExecutions"
+                        type="button"
+                        v-for="execution in executions"
                         :key="execution.id"
                         class="execution-item"
-                        :class="{
-                            active: selectedExecutionId === execution.id
-                        }"
+                        :class="{ active: selectedExecutionId === execution.id }"
                         @click="selectExecution(execution.id)"
                     >
                         <div class="execution-item-top">
@@ -693,7 +720,10 @@ onUnmounted(() =>
 
                         <div class="execution-item-bottom">
                             <span>{{ execution.scenario }}</span>
-                            <span class="status">
+                            <span
+                                class="status"
+                                :class="getExecutionStatusClass(execution.status)"
+                            >
                                 {{ getExecutionStatusLabel(execution.status) }}
                             </span>
                         </div>
@@ -709,13 +739,16 @@ onUnmounted(() =>
                 <template v-if="selectedExecution">
                     <div class="details-heading">
                         <div>
-                            <span class="execution-number">
+                            <span class="execution-number cell-mono">
                                 {{ selectedExecution.number }}
                             </span>
                             <h2>{{ selectedExecution.documentTitle }}</h2>
                         </div>
 
-                        <span class="status">
+                        <span
+                            class="status"
+                            :class="getExecutionStatusClass(selectedExecution.status)"
+                        >
                             {{ getExecutionStatusLabel(selectedExecution.status) }}
                         </span>
                     </div>
@@ -757,52 +790,61 @@ onUnmounted(() =>
                         <section class="detail-section">
                             <h3>Результаты по серверам</h3>
 
-                            <table>
-                                <thead>
-                                    <tr>
-                                        <th>Сервер</th>
-                                        <th>IP-адрес</th>
-                                        <th>Результат</th>
-                                        <th>Время</th>
-                                        <th>Описание</th>
-                                    </tr>
-                                </thead>
+                            <div class="table-wrap">
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>Сервер</th>
+                                            <th>IP-адрес</th>
+                                            <th>Результат</th>
+                                            <th>Время</th>
+                                            <th>Описание</th>
+                                        </tr>
+                                    </thead>
 
-                                <tbody>
-                                    <tr v-if="isResultsLoading">
-                                        <td colspan="5" class="empty-state">
-                                            Загрузка результатов...
-                                        </td>
-                                    </tr>
+                                    <tbody>
+                                        <tr v-if="isResultsLoading">
+                                            <td colspan="5" class="empty-state">
+                                                Загрузка результатов...
+                                            </td>
+                                        </tr>
 
-                                    <tr v-else-if="resultsError">
-                                        <td colspan="5" class="empty-state">
-                                            {{ resultsError }}
-                                        </td>
-                                    </tr>
+                                        <tr v-else-if="resultsError">
+                                            <td colspan="5" class="empty-state">
+                                                {{ resultsError }}
+                                            </td>
+                                        </tr>
 
-                                    <tr v-else-if="!serverResults.length">
-                                        <td colspan="5" class="empty-state">
-                                            Результаты выполнения отсутствуют.
-                                        </td>
-                                    </tr>
+                                        <tr v-else-if="!serverResults.length">
+                                            <td colspan="5" class="empty-state">
+                                                Результаты выполнения отсутствуют.
+                                            </td>
+                                        </tr>
 
-                                    <tr
-                                        v-for="result in serverResults"
-                                        :key="result.id"
-                                    >
-                                        <td>{{ result.server.hostname }}</td>
-                                        <td>{{ result.server.ip_address }}</td>
-                                        <td>{{ getServerResultStatusLabel(result.status) }}</td>
-                                        <td>
-                                            {{ formatDate(result.finished_at ?? result.started_at) }}
-                                        </td>
-                                        <td>
-                                            {{ result.stderr || '—' }}
-                                        </td>
-                                    </tr>
-                                </tbody>
-                            </table>
+                                        <tr
+                                            v-for="result in serverResults"
+                                            :key="result.id"
+                                        >
+                                            <td>{{ result.server.hostname }}</td>
+                                            <td class="cell-mono">{{ result.server.ip_address }}</td>
+                                            <td>
+                                                <span
+                                                    class="status"
+                                                    :class="getServerResultClass(result.status)"
+                                                >
+                                                    {{ getServerResultStatusLabel(result.status) }}
+                                                </span>
+                                            </td>
+                                            <td class="cell-nowrap">
+                                                {{ formatDate(result.finished_at ?? result.started_at) }}
+                                            </td>
+                                            <td class="cell-desc">
+                                                {{ result.stderr || '—' }}
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
                         </section>
 
                         <section class="detail-section">
@@ -832,7 +874,7 @@ onUnmounted(() =>
                                         {{ result.stdout }}
                                     </div>
 
-                                    <div v-if="result.stderr">
+                                    <div v-else-if="result.stderr" class="log-stderr">
                                         {{ result.stderr }}
                                     </div>
 
@@ -850,23 +892,110 @@ onUnmounted(() =>
                 </div>
             </section>
         </div>
+
+        <div
+            v-if="isLaunchModalOpen && selectedLaunchDocument"
+            class="modal-overlay"
+            @click.self="closeLaunchModal"
+        >
+            <div class="launch-modal">
+                <div class="modal-header">
+                    <h2>Подтверждение запуска</h2>
+
+                    <button
+                        type="button"
+                        class="close-button"
+                        aria-label="Закрыть"
+                        @click="closeLaunchModal"
+                    >
+                        ×
+                    </button>
+                </div>
+
+                <div class="launch-modal-body">
+                    <p class="launch-modal-question">
+                        Запустить работу по выбранному документу?
+                    </p>
+
+                    <div class="info-grid">
+                        <div>
+                            <span>Документ</span>
+                            <strong>
+                                {{ selectedLaunchDocument.title }}
+                                (DOC-{{ selectedLaunchDocument.id }})
+                            </strong>
+                        </div>
+
+                        <div>
+                            <span>Сценарий</span>
+                            <strong>
+                                {{
+                                    scenarios.find(
+                                        scenario => scenario.id === selectedScenarioId
+                                    )?.name ?? '—'
+                                }}
+                            </strong>
+                        </div>
+
+                        <div class="full-width">
+                            <span>Целевые серверы</span>
+                            <strong>
+                                {{
+                                    selectedLaunchDocument.servers?.length
+                                        ? selectedLaunchDocument.servers.join(', ')
+                                        : 'Все серверы документа'
+                                }}
+                            </strong>
+                        </div>
+
+                        <div v-if="selectedLaunchDocument.justification" class="full-width">
+                            <span>Обоснование</span>
+                            <strong>{{ selectedLaunchDocument.justification }}</strong>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="launch-modal-actions">
+                    <button
+                        type="button"
+                        class="btn"
+                        @click="closeLaunchModal"
+                    >
+                        Отмена
+                    </button>
+
+                    <button
+                        type="button"
+                        class="btn btn--primary"
+                        :disabled="isLaunching !== null"
+                        @click="confirmLaunch"
+                    >
+                        {{ isLaunching !== null ? 'Выполнение...' : 'Запустить' }}
+                    </button>
+                </div>
+            </div>
+        </div>
     </div>
 </template>
 
 <style scoped>
 .executions-view
 {
+    --space-sm: 10px;
+    --space-md: 16px;
+    --space-lg: 24px;
+
     max-width: 1600px;
 }
 
 .page-heading
 {
-    margin-bottom: 24px;
+    margin-bottom: var(--space-lg);
 }
 
 .page-heading h1
 {
-    margin: 0 0 8px;
+    margin: 0 0 var(--space-sm) 0;
     font-size: 24px;
 }
 
@@ -877,41 +1006,62 @@ onUnmounted(() =>
     font-size: 14px;
 }
 
-.filters-section
+.btn
 {
-    display: flex;
-    gap: 10px;
-    margin-bottom: 20px;
-    padding: 14px;
-    background: white;
+    padding: 8px 14px;
     border: 1px solid var(--color-border);
-}
-
-.filters-section input
-{
-    flex: 1;
-    min-width: 180px;
-}
-
-.filters-section select
-{
-    min-width: 190px;
     background: white;
+    cursor: pointer;
 }
 
+.btn:hover:not(:disabled)
+{
+    background: #f5f7f8;
+}
+
+.btn--primary
+{
+    background: var(--color-primary);
+    border-color: var(--color-primary);
+    color: white;
+    font-weight: 600;
+}
+
+.btn--primary:hover:not(:disabled)
+{
+    filter: brightness(0.95);
+}
+
+.btn:disabled
+{
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+
+
+.document-layout,
 .execution-layout
 {
     display: grid;
     grid-template-columns: 360px minmax(0, 1fr);
-    gap: 20px;
+    gap: var(--space-lg);
     align-items: start;
 }
 
+.document-list-section,
 .execution-list-section,
+.document-details,
 .execution-details
 {
     background: white;
     border: 1px solid var(--color-border);
+}
+
+.document-list-section
+{
+    max-height: 520px;
+    overflow-y: auto;
 }
 
 .section-heading
@@ -919,7 +1069,7 @@ onUnmounted(() =>
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 16px;
+    padding: var(--space-md);
     border-bottom: 1px solid var(--color-border);
 }
 
@@ -935,13 +1085,15 @@ onUnmounted(() =>
     font-size: 13px;
 }
 
-.execution-list
+.execution-list,
+.document-list-section
 {
     display: flex;
     flex-direction: column;
 }
 
-.execution-item
+.execution-item,
+.document-item
 {
     width: 100%;
     padding: 14px;
@@ -949,30 +1101,61 @@ onUnmounted(() =>
     background: white;
     border: none;
     border-bottom: 1px solid var(--color-border);
+    border-left: 3px solid transparent;
+    cursor: pointer;
 }
 
-.execution-item.active
+.execution-item:hover,
+.document-item:hover
+{
+    background: #f5f7f8;
+}
+
+.execution-item.active,
+.document-item.active
 {
     background: #edf0f2;
-    border-left: 3px solid var(--color-primary);
+    border-left-color: var(--color-primary);
 }
 
+.execution-item:focus-visible,
+.document-item:focus-visible
+{
+    outline: 2px solid var(--color-primary);
+    outline-offset: -2px;
+}
+
+.execution-list > *:last-child,
+.document-list-section > *:last-child
+{
+    border-bottom: none;
+}
+
+.document-item-top,
 .execution-item-top,
+.document-item-bottom,
 .execution-item-bottom
 {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 10px;
+    gap: var(--space-sm);
 }
 
+.document-item-top,
 .execution-item-top
 {
-    margin-bottom: 10px;
-    font-size: 12px;
+    margin-bottom: 8px;
+}
+
+.document-item-top strong,
+.execution-item-top strong
+{
+    overflow-wrap: anywhere;
 }
 
 .execution-item-top span,
+.document-item-bottom > span:first-child,
 .execution-item-bottom > span:first-child
 {
     color: var(--color-muted);
@@ -980,12 +1163,13 @@ onUnmounted(() =>
 
 .execution-title
 {
-    margin-bottom: 10px;
+    margin-bottom: var(--space-sm);
     font-size: 14px;
     font-weight: 600;
 }
 
-.execution-item-bottom
+.execution-item-bottom,
+.document-item-bottom
 {
     font-size: 12px;
 }
@@ -999,14 +1183,44 @@ onUnmounted(() =>
     white-space: nowrap;
 }
 
+.status--success
+{
+    color: #26733b;
+    background: #eaf4ed;
+    border-color: #b9d9c3;
+}
+
+.status--failed,
+.status--unreachable
+{
+    color: #a12b2b;
+    background: #f8ecec;
+    border-color: #e3c0c0;
+}
+
+.status--running
+{
+    color: #2f5f93;
+    background: #e9f0f7;
+    border-color: #bcd0e4;
+}
+
+.document-details-heading,
 .details-heading
 {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: 12px;
-    padding: 20px;
+    padding: var(--space-md);
     border-bottom: 1px solid var(--color-border);
+}
+
+.document-details-heading h3,
+.details-heading h2
+{
+    margin: 7px 0 0;
+    font-size: 17px;
 }
 
 .execution-number
@@ -1015,15 +1229,10 @@ onUnmounted(() =>
     font-size: 13px;
 }
 
-.details-heading h2
-{
-    margin: 7px 0 0;
-    font-size: 18px;
-}
-
+.document-details-content,
 .details-content
 {
-    padding: 20px;
+    padding: var(--space-md);
 }
 
 .detail-section
@@ -1042,12 +1251,18 @@ onUnmounted(() =>
     font-size: 15px;
 }
 
+.detail-section .empty-state
+{
+    padding: 12px 0;
+    text-align: left;
+}
+
 .info-grid
 {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 18px;
-    padding: 16px;
+    padding: var(--space-md);
     background: #f5f5f5;
     border: 1px solid var(--color-border);
 }
@@ -1063,6 +1278,16 @@ onUnmounted(() =>
 .info-grid span
 {
     color: var(--color-muted);
+}
+
+.info-grid div:last-child:nth-child(odd)
+{
+    grid-column: 1 / -1;
+}
+
+.table-wrap
+{
+    overflow-x: auto;
 }
 
 table
@@ -1086,6 +1311,22 @@ th
     font-weight: 600;
 }
 
+.cell-mono
+{
+    font-family: Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+}
+
+.cell-nowrap
+{
+    white-space: nowrap;
+}
+
+.cell-desc
+{
+    overflow-wrap: anywhere;
+}
+
 .log-container
 {
     max-height: 300px;
@@ -1103,6 +1344,23 @@ th
 {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+}
+
+.log-line + .log-line
+{
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid #343b42;
+}
+
+.log-line strong
+{
+    color: #fff;
+}
+
+.log-stderr
+{
+    color: #f0a3a3;
 }
 
 .empty-state,
@@ -1124,7 +1382,7 @@ th
 
 .launch-section
 {
-    margin-bottom: 24px;
+    margin-bottom: var(--space-lg);
     background: white;
     border: 1px solid var(--color-border);
 }
@@ -1134,7 +1392,7 @@ th
     display: flex;
     align-items: center;
     gap: 15px;
-    padding: 16px;
+    padding: var(--space-md);
     border-bottom: 1px solid var(--color-border);
 }
 
@@ -1150,18 +1408,9 @@ th
     background: white;
 }
 
-.launch-section button
+.launch-button
 {
-    padding: 8px 14px;
-    border: 1px solid var(--color-border);
-    background: white;
-    cursor: pointer;
-}
-
-.launch-section button:disabled
-{
-    opacity: 0.5;
-    cursor: not-allowed;
+    margin-left: auto;
 }
 
 .document-number
@@ -1171,68 +1420,146 @@ th
     font-size: 12px;
 }
 
+.server-tags
+{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.server-tag
+{
+    padding: 5px 10px;
+    background: #edf0f2;
+    border: 1px solid var(--color-border);
+    font-size: 13px;
+}
+
+.justification-text
+{
+    margin: 0;
+    color: inherit;
+    font-size: 14px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+}
+
 .launch-message
 {
-    padding: 12px 16px;
+    margin: var(--space-md);
+    padding: 12px var(--space-md);
+    border-left: 3px solid;
     font-size: 13px;
 }
 
 .launch-message.error
 {
+    background: #f8ecec;
+    border-color: #a12b2b;
     color: #a12b2b;
 }
 
 .launch-message.success
 {
+    background: #eaf4ed;
+    border-color: #26733b;
     color: #26733b;
 }
 
-.target-servers-section
+.launch-message.info
 {
+    background: #eef2f8;
+    border-color: #4a6fa5;
+    color: #4a6fa5;
+}
+
+.modal-overlay
+{
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 20px;
+    background: rgba(0, 0, 0, 0.45);
+}
+
+.launch-modal
+{
+    width: 100%;
+    max-width: 520px;
+    background: white;
+    border: 1px solid var(--color-border);
+}
+
+.modal-header
+{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px var(--space-md);
     border-bottom: 1px solid var(--color-border);
 }
 
-.target-server-checkboxes
+.modal-header h2
 {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px 20px;
-    padding: 14px 16px;
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
 }
 
-.target-server-option
+.close-button
 {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    font-size: 13px;
+    padding: 0 5px;
+    border: none;
+    background: transparent;
+    font-size: 24px;
+    color: var(--color-muted);
     cursor: pointer;
 }
 
-.add-server-toggle
+.launch-modal-body
 {
-    margin: 0 16px 14px;
+    padding: var(--space-md);
 }
 
-.add-server-form
+.launch-modal-question
 {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-    gap: 10px;
-    padding: 0 16px 16px;
+    margin: 0 0 14px;
+    font-weight: 600;
 }
 
-.add-server-actions
+.launch-modal-body .info-grid div.full-width
+{
+    grid-column: 1 / -1;
+}
+
+.launch-modal-actions
 {
     display: flex;
-    align-items: center;
-    gap: 10px;
-    grid-column: 1 / -1;
+    justify-content: flex-end;
+    gap: var(--space-sm);
+    padding: 12px var(--space-md);
+    border-top: 1px solid var(--color-border);
 }
 
-.add-server-form .launch-message
+@media (max-width: 1100px)
 {
-    grid-column: 1 / -1;
-    padding: 8px 12px;
+    .document-layout,
+    .execution-layout
+    {
+        grid-template-columns: 1fr;
+    }
+
+    .launch-controls
+    {
+        flex-wrap: wrap;
+    }
+
+    .launch-button
+    {
+        margin-left: 0;
+    }
 }
 </style>
