@@ -40,19 +40,25 @@ export interface UserRolesUpdate
 }
 
 
+export type ServerType = 'WEB' | 'DATABASE' | 'APPLICATION' | 'OTHER'
+
+export type ServerStatus = 'ACTIVE' | 'INACTIVE' | 'MAINTENANCE'
+
+export type ServerEnvironment = 'PRODUCTION' | 'TEST' | 'DEVELOPMENT'
+
 export interface ServerResponse
 {
     id: number
     hostname: string
     ip_address: string
-    server_type?: string | null
+    server_type?: ServerType | null
     os?: string | null
     os_version?: string | null
-    environment?: string | null
+    environment?: ServerEnvironment | null
     cpu?: number | null
     ram?: number | null
     description?: string | null
-    status: string
+    status: ServerStatus
     created_at: string
 }
 
@@ -60,10 +66,10 @@ export interface ServerCreate
 {
     hostname: string
     ip_address: string
-    server_type?: string | null
+    server_type?: ServerType | null
     os?: string | null
     os_version?: string | null
-    environment?: string | null
+    environment?: ServerEnvironment | null
     cpu?: number | null
     ram?: number | null
     description?: string | null
@@ -73,14 +79,14 @@ export interface ServerUpdate
 {
     hostname?: string
     ip_address?: string
-    server_type?: string | null
+    server_type?: ServerType | null
     os?: string | null
     os_version?: string | null
-    environment?: string | null
+    environment?: ServerEnvironment | null
     cpu?: number | null
     ram?: number | null
     description?: string | null
-    status?: string
+    status?: ServerStatus
 }
 
 

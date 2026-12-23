@@ -1,10 +1,25 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { currentUser, logout } from '../stores/auth'
 
+const route = useRoute()
 const router = useRouter()
+
+const pageTitle = computed(() => (route.meta.title as string | undefined) ?? '')
 const isMenuOpen = ref(false)
+
+const userDisplayName = computed(() =>
+{
+    if (!currentUser.value)
+    {
+        return 'Loading...'
+    }
+
+    const fullName = `${currentUser.value.first_name} ${currentUser.value.last_name}`.trim()
+
+    return fullName || currentUser.value.username
+})
 
 const avatarInitials = computed(() =>
 {
@@ -13,7 +28,7 @@ const avatarInitials = computed(() =>
         return '?'
     }
 
-    const name = currentUser.value.full_name || currentUser.value.username
+    const name = userDisplayName.value
 
     return name
         .split(' ')
@@ -49,8 +64,8 @@ async function handleLogout()
 
 <template>
     <header class="app-header">
-        <div class="header-breadcrumb">
-            Информационная система / Документооборот
+        <div class="header-page-title">
+            {{ pageTitle }}
         </div>
 
         <div class="header-user-container">
@@ -63,7 +78,7 @@ async function handleLogout()
             >
                 <div class="user-info">
                     <span class="user-name">
-                        {{ currentUser?.full_name || currentUser?.username || 'Loading...' }}
+                        {{ userDisplayName }}
                     </span>
 
                     <span class="user-role">
@@ -121,10 +136,11 @@ async function handleLogout()
         border-bottom: 1px solid var(--color-border);
     }
 
-    .header-breadcrumb
+    .header-page-title
     {
-        font-size: 12px;
-        color: var(--color-muted);
+        font-size: 17px;
+        font-weight: 600;
+        color: var(--color-text);
     }
 
     .header-user-container

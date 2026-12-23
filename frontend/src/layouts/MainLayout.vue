@@ -21,7 +21,8 @@ import AppHeader from '../components/AppHeader.vue'
 .app-layout
 {
     display: flex;
-    min-height: 100vh;
+    flex: 1;
+    min-height: 0;
 }
 
 .app-content
@@ -35,7 +36,9 @@ import AppHeader from '../components/AppHeader.vue'
 .main-content
 {
     flex: 1;
-    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    padding: 24px 24px 0;
     overflow-y: auto;
 }
 </style>

@@ -4,6 +4,7 @@ interface TokenResponse
 {
     access_token: string
     token_type: string
+    detail?: string
 }
 
 let accessToken: string | null = null
@@ -37,9 +38,7 @@ export async function login(
 
     if (!response.ok)
     {
-        throw new Error(
-            'detail' in data ? data.detail : 'Authorization error'
-        )
+        throw new Error(data.detail || 'Authorization error')
     }
 
     accessToken = data.access_token

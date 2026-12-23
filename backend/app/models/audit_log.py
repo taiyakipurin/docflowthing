@@ -1,6 +1,6 @@
 from sqlalchemy import BigInteger, String, ForeignKey, DateTime, func, JSON
 from sqlalchemy.orm import relationship, Mapped, mapped_column
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
 from app.core.database import Base
@@ -41,8 +41,8 @@ class AuditLog(Base):
     )
 
     created_at: Mapped[datetime] = mapped_column(
-        DateTime,
-        server_default=func.now(timezone.utc),
+        DateTime(timezone=True),
+        server_default=func.now(),
         nullable=False
     )
 

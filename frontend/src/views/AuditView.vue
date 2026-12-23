@@ -48,6 +48,12 @@ const selectedCategory = ref('ALL')
 const selectedResult = ref('ALL')
 const selectedEvent = ref<AuditLogResponse | null>(null)
 
+type AuditSortField = 'created_at' | 'actor_name' | 'action' | 'entity_title' | 'result'
+type SortDirection = 'asc' | 'desc'
+
+const sortKey = ref<AuditSortField>('created_at')
+const sortDirection = ref<SortDirection>('desc')
+
 async function loadAuditLogs()
 {
     isLoading.value = true
@@ -109,6 +115,71 @@ const filteredEvents = computed(() =>
             getEventResult(event) === selectedResult.value
 
         return matchesSearch && matchesCategory && matchesResult
+    })
+})
+
+function toggleSort(field: AuditSortField)
+{
+    if (sortKey.value === field)
+    {
+        sortDirection.value =
+            sortDirection.value === 'desc' ? 'asc' : 'desc'
+    }
+    else
+    {
+        sortKey.value = field
+        sortDirection.value = 'desc'
+    }
+}
+
+function getAuditSortValue(event: AuditLogResponse, field: AuditSortField): string | number
+{
+    switch (field)
+    {
+        case 'created_at':
+            return new Date(event.created_at).getTime()
+        case 'actor_name':
+            return (event.actor_name ?? '').toLowerCase()
+        case 'action':
+            return getActionLabel(event.action).toLowerCase()
+        case 'entity_title':
+            return getEntityLabel(event).toLowerCase()
+        default:
+            return getEventResult(event)
+    }
+}
+
+function sortIndicator(field: AuditSortField): string
+{
+    if (sortKey.value !== field)
+    {
+        return ''
+    }
+
+    return sortDirection.value === 'asc' ? '↑' : '↓'
+}
+
+const sortedAuditEvents = computed(() =>
+{
+    const directionMultiplier = sortDirection.value === 'asc' ? 1 : -1
+
+    return [...filteredEvents.value].sort((a, b) =>
+    {
+        const valueA = getAuditSortValue(a, sortKey.value)
+        const valueB = getAuditSortValue(b, sortKey.value)
+
+        let comparison: number
+
+        if (typeof valueA === 'number' && typeof valueB === 'number')
+        {
+            comparison = valueA - valueB
+        }
+        else
+        {
+            comparison = String(valueA).localeCompare(String(valueB), 'ru')
+        }
+
+        return comparison * directionMultiplier
     })
 })
 
@@ -182,6 +253,15 @@ function formatTime(timestamp: string)
     })
 }
 
+function formatDateTime(date: string): string
+{
+    return new Date(date).toLocaleString('ru-RU',
+    {
+        dateStyle: 'short',
+        timeStyle: 'short'
+    })
+}
+
 function getEntityLabel(event: AuditLogResponse)
 {
     return event.entity_title ?? `${getCategoryLabel(event.entity_type)} ${event.entity_id ?? ''}`.trim()
@@ -205,10 +285,7 @@ function selectEvent(event: AuditLogResponse)
 <template>
     <div class="page">
         <div class="page-header">
-            <div>
-                <h1>Журнал аудита</h1>
-                <p>История действий и событий информационной системы</p>
-            </div>
+            <h1>Аудит</h1>
         </div>
 
         <div v-if="isLoading" class="status-message">
@@ -256,18 +333,53 @@ function selectEvent(event: AuditLogResponse)
                         <table>
                             <thead>
                                 <tr>
-                                    <th>Дата</th>
+                                    <th
+                                        class="sortable"
+                                        title="Сортировать"
+                                        @click="toggleSort('created_at')"
+                                    >
+                                        Дата
+                                        <span class="sort-arrow">{{ sortIndicator('created_at') }}</span>
+                                    </th>
                                     <th>Время</th>
-                                    <th>Пользователь</th>
-                                    <th>Действие</th>
-                                    <th>Объект</th>
-                                    <th>Результат</th>
+                                    <th
+                                        class="sortable"
+                                        title="Сортировать"
+                                        @click="toggleSort('actor_name')"
+                                    >
+                                        Пользователь
+                                        <span class="sort-arrow">{{ sortIndicator('actor_name') }}</span>
+                                    </th>
+                                    <th
+                                        class="sortable"
+                                        title="Сортировать"
+                                        @click="toggleSort('action')"
+                                    >
+                                        Действие
+                                        <span class="sort-arrow">{{ sortIndicator('action') }}</span>
+                                    </th>
+                                    <th
+                                        class="sortable"
+                                        title="Сортировать"
+                                        @click="toggleSort('entity_title')"
+                                    >
+                                        Объект
+                                        <span class="sort-arrow">{{ sortIndicator('entity_title') }}</span>
+                                    </th>
+                                    <th
+                                        class="sortable"
+                                        title="Сортировать"
+                                        @click="toggleSort('result')"
+                                    >
+                                        Результат
+                                        <span class="sort-arrow">{{ sortIndicator('result') }}</span>
+                                    </th>
                                 </tr>
                             </thead>
 
                             <tbody>
                                 <tr
-                                    v-for="event in filteredEvents"
+                                    v-for="event in sortedAuditEvents"
                                     :key="event.id"
                                     :class="{ selected: selectedEvent?.id === event.id }"
                                     @click="selectEvent(event)"
@@ -302,15 +414,12 @@ function selectEvent(event: AuditLogResponse)
                         <h2>Информация о событии</h2>
                     </div>
 
+                    <div class="details-body">
+
                     <div v-if="selectedEvent" class="event-details">
                         <div class="detail-field">
-                            <span>Дата</span>
-                            <strong>{{ formatDate(selectedEvent.created_at) }}</strong>
-                        </div>
-
-                        <div class="detail-field">
-                            <span>Время</span>
-                            <strong>{{ formatTime(selectedEvent.created_at) }}</strong>
+                            <span>Дата и время</span>
+                            <strong>{{ formatDateTime(selectedEvent.created_at) }}</strong>
                         </div>
 
                         <div class="detail-field">
@@ -356,6 +465,7 @@ function selectEvent(event: AuditLogResponse)
                     <div v-else class="empty-details">
                         Выберите событие из списка.
                     </div>
+                    </div>
 
                     <div class="readonly-note">
                         Журнал аудита доступен только для просмотра.
@@ -370,6 +480,8 @@ function selectEvent(event: AuditLogResponse)
 <style scoped>
 .page
 {
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     gap: 20px;
@@ -389,12 +501,7 @@ function selectEvent(event: AuditLogResponse)
     font-weight: 600;
 }
 
-.page-header p
-{
-    margin: 0;
-    color: var(--color-muted);
-    font-size: 14px;
-}
+
 
 .status-message
 {
@@ -438,10 +545,13 @@ function selectEvent(event: AuditLogResponse)
 
 .audit-layout
 {
+    flex: 1;
+    min-height: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr) 350px;
+    grid-template-rows: minmax(0, 1fr);
     gap: 16px;
-    align-items: start;
+    align-items: stretch;
 }
 
 .events-section,
@@ -451,8 +561,30 @@ function selectEvent(event: AuditLogResponse)
     border: 1px solid var(--color-border);
 }
 
+.events-section
+{
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.details-panel
+{
+    display: flex;
+    flex-direction: column;
+}
+
+.details-body
+{
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+}
+
 .section-header
 {
+    flex-shrink: 0;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -475,7 +607,10 @@ function selectEvent(event: AuditLogResponse)
 
 .table-wrapper
 {
-    overflow-x: auto;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    overflow: auto;
 }
 
 table
@@ -493,6 +628,25 @@ th
     background: #f3f4f5;
     font-weight: 600;
     white-space: nowrap;
+}
+
+th.sortable
+{
+    cursor: pointer;
+    user-select: none;
+}
+
+th.sortable:hover
+{
+    background: #e7eaec;
+}
+
+.sort-arrow
+{
+    display: inline-block;
+    width: 10px;
+    margin-left: 4px;
+    color: var(--color-primary);
 }
 
 td
@@ -599,6 +753,7 @@ tbody tr.selected
 
 .readonly-note
 {
+    flex-shrink: 0;
     margin: 0 16px 16px;
     padding: 10px;
     border: 1px solid var(--color-border);

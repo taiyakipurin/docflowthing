@@ -58,7 +58,7 @@ function handleFiles(event: Event)
     }
 }
 
-async function saveDocument(action: 'draft' | 'submitted'): Promise<void>
+async function saveDocument(action: 'draft' | 'submit'): Promise<void>
 {
     if (isSaving.value)
     {

@@ -100,7 +100,7 @@ const filteredServers = computed(() =>
         const matchesSearch =
             server.hostname.toLowerCase().includes(query) ||
             server.ip_address.toLowerCase().includes(query) ||
-            server.os.toLowerCase().includes(query)
+            (server.os ?? '').toLowerCase().includes(query)
 
         const matchesType =
             !selectedType.value ||
@@ -121,8 +121,13 @@ const selectedServer = computed(() =>
     ) ?? null
 })
 
-function getTypeLabel(type: ServerType)
+function getTypeLabel(type: ServerType | null | undefined): string
 {
+    if (!type)
+    {
+        return 'Не указан'
+    }
+
     const labels: Record<ServerType, string> = {
         WEB: 'Веб-сервер',
         DATABASE: 'Сервер БД',
@@ -144,7 +149,7 @@ function getStatusLabel(status: ServerStatus)
     return labels[status]
 }
 
-function getEnvironmentLabel(environment: ServerEnvironment | null)
+function getEnvironmentLabel(environment: ServerEnvironment | null | undefined)
 {
     if (!environment)
     {
@@ -198,14 +203,14 @@ function openEditForm(server: ServerResponse)
     form.value = {
         hostname: server.hostname,
         ip_address: server.ip_address,
-        server_type: server.server_type,
-        os: server.os,
+        server_type: server.server_type ?? 'OTHER',
+        os: server.os ?? '',
         os_version: server.os_version ?? '',
-        environment: server.environment,
+        environment: server.environment ?? null,
         status: server.status,
         description: server.description ?? '',
-        cpu: server.cpu,
-        ram: server.ram
+        cpu: server.cpu ?? null,
+        ram: server.ram ?? null
     }
 
     showForm.value = true
@@ -309,7 +314,7 @@ function cancelForm()
 
 async function deleteSelectedServer()
 {
-    if (selectedServerId.value === 0)
+    if (selectedServerId.value === null)
     {
         return
     }
@@ -323,8 +328,8 @@ async function deleteSelectedServer()
 
     try
     {
-        await deleteServer(selectedServerId.value)
-        selectedServerId.value = 0
+        await deleteServer(selectedServerId.value!)
+        selectedServerId.value = null
 
         await loadServers()
     }
@@ -342,17 +347,6 @@ async function deleteSelectedServer()
 
 <template>
     <div class="servers-view">
-        <div class="page-heading">
-            <div>
-                <h1>Серверная инфраструктура</h1>
-                <p>Управление инвентаризацией серверов предприятия</p>
-            </div>
-
-            <button class="button-primary" @click="openCreateForm">
-                Добавить сервер
-            </button>
-        </div>
-
         <p v-if="isLoading">Загрузка серверов...</p>
 
         <p v-if="errorMessage" class="error-message">
@@ -380,6 +374,14 @@ async function deleteSelectedServer()
                 <option value="INACTIVE">Неактивен</option>
                 <option value="MAINTENANCE">На обслуживании</option>
             </select>
+
+            <button
+                type="button"
+                class="button-primary add-server-button"
+                @click="openCreateForm"
+            >
+                Добавить сервер
+            </button>
         </section>
 
         <div class="servers-layout">
@@ -430,18 +432,8 @@ async function deleteSelectedServer()
             <aside class="server-details">
                 <template v-if="selectedServer">
                     <div class="details-heading">
-                        <div>
-                            <span>Информация о сервере</span>
-                            <h2>{{ selectedServer.hostname }}</h2>
-                        </div>
-
-                        <button @click="openEditForm(selectedServer)">
-                            Изменить
-                        </button>
-
-                        <button class="delete-button" @click="deleteSelectedServer">
-                            Удалить
-                        </button>
+                        <span>Информация о сервере</span>
+                        <h2>{{ selectedServer.hostname }}</h2>
                     </div>
 
                     <div class="details-content">
@@ -495,6 +487,24 @@ async function deleteSelectedServer()
                             <span>Описание</span>
                             <p>{{ selectedServer.description || 'Описание отсутствует.' }}</p>
                         </div>
+                    </div>
+
+                    <div class="details-actions">
+                        <button
+                            type="button"
+                            class="button-secondary"
+                            @click="openEditForm(selectedServer)"
+                        >
+                            Изменить
+                        </button>
+
+                        <button
+                            type="button"
+                            class="delete-button"
+                            @click="deleteSelectedServer"
+                        >
+                            Удалить
+                        </button>
                     </div>
                 </template>
 
@@ -644,25 +654,10 @@ async function deleteSelectedServer()
     max-width: 1600px;
 }
 
-.page-heading
+.add-server-button
 {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 24px;
-}
-
-.page-heading h1
-{
-    margin: 0 0 8px;
-    font-size: 24px;
-}
-
-.page-heading p
-{
-    margin: 0;
-    color: var(--color-muted);
-    font-size: 14px;
+    margin-left: auto;
+    white-space: nowrap;
 }
 
 button
@@ -843,6 +838,19 @@ tbody tr.selected
     line-height: 1.6;
 }
 
+.details-actions
+{
+    display: flex;
+    gap: 10px;
+    padding: 16px;
+    border-top: 1px solid var(--color-border);
+}
+
+.details-actions button
+{
+    flex: 1;
+}
+
 .empty-details
 {
     padding: 40px 15px;
@@ -952,6 +960,7 @@ tbody tr.selected
 
 .delete-button
 {
-    margin-top: 8px;
+    border-color: #d9a5a5;
+    color: #a12626;
 }
 </style>

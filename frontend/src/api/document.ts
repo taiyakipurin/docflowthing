@@ -1,6 +1,8 @@
 import { authorizedFetch } from './client'
 import { getAccessToken } from './auth'
 
+import type { Document } from './types'
+
 
 
 export async function getDocuments(): Promise<Document[]>

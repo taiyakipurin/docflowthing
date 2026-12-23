@@ -16,8 +16,3 @@ async function bootstrap()
 }
 
 bootstrap()
-
-
-// createApp(App)
-//     .use(router)
-//     .mount('#app')

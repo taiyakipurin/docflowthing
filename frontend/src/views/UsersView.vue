@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import type { UserResponse, RoleResponse } from '../api/types'
 import {
     getUsers,
@@ -19,8 +19,77 @@ const isSaving = ref(false)
 const errorMessage = ref('')
 
 const searchQuery = ref('')
-const selectedRole = ref('ALL')
-const selectedStatus = ref('ALL')
+const selectedRole = ref<UserRole | 'ALL'>('ALL')
+const selectedStatus = ref<UserStatus | 'ALL'>('ALL')
+
+type UserSortField =
+    | 'username'
+    | 'full_name'
+    | 'roles'
+    | 'status'
+    | 'created_at'
+type SortDirection = 'asc' | 'desc'
+
+const sortKey = ref<UserSortField>('created_at')
+const sortDirection = ref<SortDirection>('desc')
+
+// Ширина колонок таблицы в пикселях. Значения по умолчанию можно менять здесь;
+// пользователь также тянет границу колонки мышью (как в Excel).
+// Сумма ширин задаёт минимальную ширину таблицы — при нехватке места
+// появляется горизонтальный скролл в .table-wrapper.
+const columnWidths = ref<Record<string, number>>(
+{
+    username: 130,
+    full_name: 230,
+    roles: 220,
+    status: 140,
+    created_at: 160
+})
+
+const tableMinWidth = computed(() =>
+    Object.values(columnWidths.value).reduce((sum, w) => sum + w, 0)
+)
+
+const resizingColumn = ref<string | null>(null)
+
+let resizeStartX = 0
+let resizeStartWidth = 0
+
+function startColumnResize(field: string, event: MouseEvent)
+{
+    resizingColumn.value = field
+    resizeStartX = event.clientX
+    resizeStartWidth = columnWidths.value[field]
+
+    document.documentElement.style.userSelect = 'none'
+
+    window.addEventListener('mousemove', onColumnResizeMove)
+    window.addEventListener('mouseup', stopColumnResize)
+}
+
+function onColumnResizeMove(event: MouseEvent)
+{
+    if (resizingColumn.value === null)
+    {
+        return
+    }
+
+    const newWidth = Math.max(50, resizeStartWidth + event.clientX - resizeStartX)
+
+    columnWidths.value[resizingColumn.value] = newWidth
+}
+
+function stopColumnResize()
+{
+    resizingColumn.value = null
+    document.documentElement.style.userSelect = ''
+
+    window.removeEventListener('mousemove', onColumnResizeMove)
+    window.removeEventListener('mouseup', stopColumnResize)
+}
+
+// Снимаем слушатели, если пользователь уйдёт со страницы во время перетаскивания
+onBeforeUnmount(stopColumnResize)
 
 const selectedUser = ref<UserResponse | null>(null)
 
@@ -99,6 +168,71 @@ const filteredUsers = computed(() =>
     })
 })
 
+function toggleSort(field: UserSortField)
+{
+    if (sortKey.value === field)
+    {
+        sortDirection.value =
+            sortDirection.value === 'desc' ? 'asc' : 'desc'
+    }
+    else
+    {
+        sortKey.value = field
+        sortDirection.value = 'desc'
+    }
+}
+
+function getSortValue(user: UserResponse, field: UserSortField): string | number
+{
+    switch (field)
+    {
+        case 'username':
+            return user.username.toLowerCase()
+        case 'full_name':
+            return getFullName(user).toLowerCase()
+        case 'roles':
+            return getRoleLabel(user.roles).toLowerCase()
+        case 'status':
+            return user.is_active ? 1 : 0
+        default:
+            return new Date(user.created_at).getTime()
+    }
+}
+
+function sortIndicator(field: UserSortField): string
+{
+    if (sortKey.value !== field)
+    {
+        return ''
+    }
+
+    return sortDirection.value === 'asc' ? '↑' : '↓'
+}
+
+const sortedUsers = computed(() =>
+{
+    const directionMultiplier = sortDirection.value === 'asc' ? 1 : -1
+
+    return [...filteredUsers.value].sort((a, b) =>
+    {
+        const valueA = getSortValue(a, sortKey.value)
+        const valueB = getSortValue(b, sortKey.value)
+
+        let comparison: number
+
+        if (typeof valueA === 'number' && typeof valueB === 'number')
+        {
+            comparison = valueA - valueB
+        }
+        else
+        {
+            comparison = String(valueA).localeCompare(String(valueB), 'ru')
+        }
+
+        return comparison * directionMultiplier
+    })
+})
+
 function getFullName(user: UserResponse): string
 {
     return `${user.first_name} ${user.last_name}`
@@ -117,6 +251,15 @@ function getStatusLabel(isActive: boolean): string
 function formatDate(date: string): string
 {
     return new Date(date).toLocaleDateString('ru-RU')
+}
+
+function formatDateTime(date: string): string
+{
+    return new Date(date).toLocaleString('ru-RU',
+    {
+        dateStyle: 'short',
+        timeStyle: 'short'
+    })
 }
 
 function selectUser(user: UserResponse)
@@ -267,17 +410,6 @@ async function toggleUserStatus(user: UserResponse)
 
 <template>
     <div class="page">
-        <div class="page-header">
-            <div>
-                <h1>Пользователи</h1>
-                <p>Управление учётными записями и ролями пользователей</p>
-            </div>
-
-            <button class="primary-button" @click="openCreateModal">
-                Добавить пользователя
-            </button>
-        </div>
-
         <p v-if="errorMessage" class="error-message">
             {{ errorMessage }}
         </p>
@@ -309,6 +441,14 @@ async function toggleUserStatus(user: UserResponse)
                 <option value="ACTIVE">Активные</option>
                 <option value="BLOCKED">Заблокированные</option>
             </select>
+
+            <button
+                type="button"
+                class="primary-button add-user-button"
+                @click="openCreateModal"
+            >
+                Добавить пользователя
+            </button>
         </div>
 
         <div class="users-layout">
@@ -319,30 +459,99 @@ async function toggleUserStatus(user: UserResponse)
                 </div>
 
                 <div class="table-wrapper">
-                    <table>
+
+
+                    <table class="users-table" :style="{ minWidth: tableMinWidth + 'px' }">
+                        <colgroup>
+                            <col :style="{ width: columnWidths.username + 'px' }">
+                            <col :style="{ width: columnWidths.full_name + 'px' }">
+                            <col :style="{ width: columnWidths.roles + 'px' }">
+                            <col :style="{ width: columnWidths.status + 'px' }">
+                            <col :style="{ width: columnWidths.created_at + 'px' }">
+                        </colgroup>
+
                         <thead>
                             <tr>
-                                <th>Пользователь</th>
-                                <th>Электронная почта</th>
-                                <th>Роль</th>
-                                <th>Статус</th>
-                                <th>Дата регистрации</th>
+                                <th
+                                    class="sortable"
+                                    title="Сортировать"
+                                    @click="toggleSort('username')"
+                                >
+                                    Пользователь
+                                    <span class="sort-arrow">{{ sortIndicator('username') }}</span>
+                                    <span
+                                        class="column-resizer"
+                                        :class="{ resizing: resizingColumn === 'username' }"
+                                        @mousedown.prevent.stop="startColumnResize('username', $event)"
+                                        @click.stop
+                                    ></span>
+                                </th>
+                                <th
+                                    class="sortable"
+                                    title="Сортировать"
+                                    @click="toggleSort('full_name')"
+                                >
+                                    Имя
+                                    <span class="sort-arrow">{{ sortIndicator('full_name') }}</span>
+                                    <span
+                                        class="column-resizer"
+                                        :class="{ resizing: resizingColumn === 'full_name' }"
+                                        @mousedown.prevent.stop="startColumnResize('full_name', $event)"
+                                        @click.stop
+                                    ></span>
+                                </th>
+                                <th
+                                    class="col-roles sortable"
+                                    title="Сортировать"
+                                    @click="toggleSort('roles')"
+                                >
+                                    Роль
+                                    <span class="sort-arrow">{{ sortIndicator('roles') }}</span>
+                                    <span
+                                        class="column-resizer"
+                                        :class="{ resizing: resizingColumn === 'roles' }"
+                                        @mousedown.prevent.stop="startColumnResize('roles', $event)"
+                                        @click.stop
+                                    ></span>
+                                </th>
+                                <th
+                                    class="sortable"
+                                    title="Сортировать"
+                                    @click="toggleSort('status')"
+                                >
+                                    Статус
+                                    <span class="sort-arrow">{{ sortIndicator('status') }}</span>
+                                    <span
+                                        class="column-resizer"
+                                        :class="{ resizing: resizingColumn === 'status' }"
+                                        @mousedown.prevent.stop="startColumnResize('status', $event)"
+                                        @click.stop
+                                    ></span>
+                                </th>
+                                <th
+                                    class="sortable"
+                                    title="Сортировать"
+                                    @click="toggleSort('created_at')"
+                                >
+                                    Дата регистрации
+                                    <span class="sort-arrow">{{ sortIndicator('created_at') }}</span>
+                                </th>
                             </tr>
                         </thead>
 
                         <tbody>
                             <tr
-                                v-for="user in filteredUsers"
+                                v-for="user in sortedUsers"
                                 :key="user.id"
                                 :class="{
                                     selected: selectedUser?.id === user.id
                                 }"
                                 @click="selectUser(user)"
                             >
-                                <td>{{ getFullName(user) }}</td>
-                                <td>{{ user.email }}</td>
-                                <td>{{ getRoleLabel(user.roles) }}</td>
-                                <td>
+                                <td class="col-username">{{ user.username }}</td>
+                                <td class="col-fullname">{{ getFullName(user) }}</td>
+                                <td class="col-roles" :title="getRoleLabel(user.roles)">{{ getRoleLabel(user.roles) }}</td>
+                                <td class="col-status">
                                     <span
                                         class="status"
                                         :class="user.is_active ? 'active' : 'blocked'"
@@ -350,10 +559,10 @@ async function toggleUserStatus(user: UserResponse)
                                         {{ getStatusLabel(user.is_active) }}
                                     </span>
                                 </td>
-                                <td>{{ formatDate(user.created_at) }}</td>
+                                <td class="col-date">{{ formatDate(user.created_at) }}</td>
                             </tr>
 
-                            <tr v-if="filteredUsers.length === 0">
+                            <tr v-if="sortedUsers.length === 0">
                                 <td colspan="5" class="empty-state">
                                     Пользователи не найдены
                                 </td>
@@ -368,6 +577,7 @@ async function toggleUserStatus(user: UserResponse)
                     <h2>Информация о пользователе</h2>
                 </div>
 
+                <div class="details-body">
                 <template v-if="selectedUser">
                     <div class="user-details">
                         <div class="user-name">
@@ -390,7 +600,7 @@ async function toggleUserStatus(user: UserResponse)
                         </div>
 
                         <div class="detail-field">
-                            <span>Ролb</span>
+                            <span>Роль</span>
                             <strong>{{ getRoleLabel(selectedUser.roles) }}</strong>
                         </div>
 
@@ -405,33 +615,34 @@ async function toggleUserStatus(user: UserResponse)
 
                         <div class="detail-field">
                             <span>Дата регистрации</span>
-                            <strong>{{ formatDate(selectedUser.created_at) }}</strong>
+                            <strong>{{ formatDateTime(selectedUser.created_at) }}</strong>
                         </div>
-                    </div>
-
-                    <div class="panel-actions">
-                        <button
-                            class="primary-button"
-                            @click="openEditModal(selectedUser)"
-                        >
-                            Редактировать
-                        </button>
-
-                        <button
-                            class="secondary-button"
-                            @click="toggleUserStatus(selectedUser)"
-                        >
-                            {{
-                                selectedUser.is_active
-                                    ? 'Заблокировать'
-                                    : 'Активировать'
-                            }}
-                        </button>
                     </div>
                 </template>
 
                 <div v-else class="empty-details">
                     Выберите пользователя из списка.
+                </div>
+                </div>
+
+                <div v-if="selectedUser" class="panel-actions">
+                    <button
+                        class="primary-button"
+                        @click="openEditModal(selectedUser)"
+                    >
+                        Редактировать
+                    </button>
+
+                    <button
+                        class="secondary-button"
+                        @click="toggleUserStatus(selectedUser)"
+                    >
+                        {{
+                            selectedUser.is_active
+                                ? 'Заблокировать'
+                                : 'Активировать'
+                        }}
+                    </button>
                 </div>
             </aside>
         </div>
@@ -567,33 +778,20 @@ async function toggleUserStatus(user: UserResponse)
 <style scoped>
 .page
 {
+    flex: 1;
+    /* min-height: 0, иначе .page растёт по содержимому и вся цепочка
+       высот ломается — таблица вылезает за экран */
+    min-height: 0;
     display: flex;
     flex-direction: column;
     gap: 20px;
 }
 
-.page-header
+.add-user-button
 {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
+    margin-left: auto;
+    white-space: nowrap;
 }
-
-.page-header h1
-{
-    margin: 0 0 6px;
-    font-size: 24px;
-    font-weight: 600;
-}
-
-.page-header p
-{
-    margin: 0;
-    color: var(--color-muted);
-    font-size: 14px;
-}
-
-
 
 .filters
 {
@@ -652,21 +850,48 @@ async function toggleUserStatus(user: UserResponse)
 
 .users-layout
 {
+    flex: 1;
+    min-height: 0;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 340px;
-    gap: 16px;
-    align-items: start;
+    grid-template-columns: minmax(0, 1fr) 280px;
+    grid-template-rows: minmax(0, 1fr);
+    gap: 12px;
+    align-items: stretch;
 }
 
 .users-section,
 .details-panel
 {
+    align-self: stretch;
+    min-width: 0;
     background: white;
     border: 1px solid var(--color-border);
 }
 
+.users-section
+{
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.details-panel
+{
+    display: flex;
+    flex-direction: column;
+}
+
+.details-body
+{
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+}
+
 .section-header
 {
+    flex-shrink: 0;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -687,14 +912,60 @@ async function toggleUserStatus(user: UserResponse)
     font-size: 13px;
 }
 
+.users-table
+{
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+}
+
+.users-table th,
+.users-table td
+{
+    box-sizing: border-box;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.users-table th
+{
+    position: sticky;
+    top: 0;
+    z-index: 1;
+}
+
+.users-table td
+{
+    position: relative;
+}
+
+.column-resizer
+{
+    position: absolute;
+    top: 0;
+    right: -1px;
+    width: 9px;
+    height: 100%;
+    cursor: col-resize;
+}
+
+.column-resizer:hover,
+.column-resizer.resizing
+{
+    background: rgba(71, 85, 105, 0.35);
+}
+
 .table-wrapper
 {
-    overflow-x: auto;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    overflow: auto;
 }
 
 table
 {
-    width: 100%;
+    flex: 1;
     border-collapse: collapse;
     font-size: 13px;
 }
@@ -707,6 +978,25 @@ th
     background: #f3f4f5;
     font-weight: 600;
     white-space: nowrap;
+}
+
+table th.sortable
+{
+    cursor: pointer;
+    user-select: none;
+}
+
+table th.sortable:hover
+{
+    background: #e7eaec;
+}
+
+.sort-arrow
+{
+    display: inline-block;
+    width: 10px;
+    margin-left: 4px;
+    color: var(--color-primary);
 }
 
 td
@@ -762,17 +1052,17 @@ tbody tr.selected
 
 .user-details
 {
-    padding: 16px;
+    padding: 12px;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 11px;
 }
 
 .user-name
 {
-    padding-bottom: 14px;
+    padding-bottom: 10px;
     border-bottom: 1px solid var(--color-border);
-    font-size: 17px;
+    font-size: 15px;
     font-weight: 600;
 }
 
@@ -780,18 +1070,18 @@ tbody tr.selected
 {
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 2px;
 }
 
 .detail-field span
 {
     color: var(--color-muted);
-    font-size: 12px;
+    font-size: 11px;
 }
 
 .detail-field strong
 {
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 600;
     overflow-wrap: anywhere;
 }
@@ -808,10 +1098,18 @@ tbody tr.selected
 
 .panel-actions
 {
+    flex-shrink: 0;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 0 16px 16px;
+    gap: 6px;
+    padding: 0 12px 12px;
+}
+
+.panel-actions button
+{
+    min-height: 32px;
+    padding: 6px 10px;
+    font-size: 12px;
 }
 
 .empty-details
@@ -855,13 +1153,27 @@ tbody tr.selected
     font-weight: 600;
 }
 
+.modal
+{
+    position: relative;
+}
+
 .close-button
 {
+    position: absolute;
+    top: 10px;
+    right: 14px;
     padding: 0 5px;
     border: none;
     background: transparent;
     font-size: 24px;
+    line-height: 1;
     color: var(--color-muted);
+}
+
+.close-button:hover
+{
+    color: var(--color-text);
 }
 
 .modal form
@@ -945,4 +1257,6 @@ tbody tr.selected
         grid-template-columns: 1fr;
     }
 }
+
+
 </style>

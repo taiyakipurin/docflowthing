@@ -17,7 +17,9 @@ router = APIRouter(prefix='/servers', tags=['Servers'])
 
 @router.get("/", response_model=list[ServerResponse])
 def get_servers(
-    current_user: User = Depends(require_roles('SYSADMIN', 'ADMIN')),
+    current_user: User = Depends(require_roles(
+        'INITIATOR', 'APPROVER', 'ADMIN', 'SYSADMIN', 'AUDITOR'
+    )),
     db: Session = Depends(get_db)
 ):
     return get_servers_service(db, current_user)
@@ -25,7 +27,9 @@ def get_servers(
 @router.get("/{server_id}", response_model=ServerResponse)
 def get_server(
     server_id: int,
-    current_user: User = Depends(require_roles('SYSADMIN', 'ADMIN')),
+    current_user: User = Depends(require_roles(
+        'INITIATOR', 'APPROVER', 'ADMIN', 'SYSADMIN', 'AUDITOR'
+    )),
     db: Session = Depends(get_db)
 ):
     return get_server_service(db, server_id, current_user)

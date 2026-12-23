@@ -1,7 +1,20 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 
+import { currentUser } from '../stores/auth'
+
 const route = useRoute()
+
+const accessMatrix: Record<string, string[]> = {
+    '/documents':  ['INITIATOR', 'APPROVER', 'ADMIN', 'SYSADMIN', 'AUDITOR'],
+    '/approvals':  ['APPROVER', 'ADMIN', 'SYSADMIN'],
+    '/servers':    ['ADMIN', 'SYSADMIN'],
+    '/executions': ['ADMIN', 'SYSADMIN'],
+    '/acts':       ['INITIATOR', 'APPROVER', 'ADMIN', 'SYSADMIN', 'AUDITOR'],
+    '/audit':      ['ADMIN', 'SYSADMIN', 'AUDITOR'],
+    '/users':      ['SYSADMIN']
+}
 
 const navigation = [
     {
@@ -33,6 +46,20 @@ const navigation = [
     }
 ]
 
+const visibleNavigation = computed(() =>
+{
+    const userRoles = new Set(currentUser.value?.roles.map(role => role.code) ?? [])
+
+    return navigation
+        .map(group => ({
+            ...group,
+            items: group.items.filter(item =>
+                (accessMatrix[item.path] ?? []).some(role => userRoles.has(role))
+            )
+        }))
+        .filter(group => group.items.length > 0)
+})
+
 function isActive(path: string): boolean
 {
     if (path === '/documents')
@@ -54,7 +81,7 @@ function isActive(path: string): boolean
 
         <nav class="sidebar-navigation">
             <section
-                v-for="group in navigation"
+                v-for="group in visibleNavigation"
                 :key="group.title"
                 class="navigation-group"
             >

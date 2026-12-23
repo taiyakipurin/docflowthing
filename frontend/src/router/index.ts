@@ -31,39 +31,48 @@ const router = createRouter (
                 {
                     name: 'documents',
                     path: 'documents',
-                    component: DocumentsView
+                    component: DocumentsView,
+                    meta: { title: 'Документы' }
                 },
                 {
                     path: 'documents/new',
-                    component: () => import('../views/DocumentCreateView.vue')
+                    component: () => import('../views/DocumentCreateView.vue'),
+                    meta: { title: 'Создание документа' }
                 },
                 {
                     path: 'documents/:id',
-                    component: () => import('../views/DocumentDetailView.vue')
+                    component: () => import('../views/DocumentDetailView.vue'),
+                    meta: { title: 'Документ' }
                 },
                 {
                     path: 'approvals',
-                    component: () => import('../views/ApprovalsView.vue')
+                    component: () => import('../views/ApprovalsView.vue'),
+                    meta: { title: 'Согласование' }
                 },
                 {
                     path: 'servers',
-                    component: () => import('../views/ServersView.vue')
+                    component: () => import('../views/ServersView.vue'),
+                    meta: { title: 'Серверы' }
                 },
                 {
                     path: 'executions',
-                    component: () => import('../views/ExecutionsView.vue')
+                    component: () => import('../views/ExecutionsView.vue'),
+                    meta: { title: 'Выполнение работ' }
                 },
                 {
                     path: 'acts',
-                    component: () => import('../views/ActsView.vue')
+                    component: () => import('../views/ActsView.vue'),
+                    meta: { title: 'Акты' }
                 },
                 {
                     path: 'audit',
-                    component: () => import('../views/AuditView.vue')
+                    component: () => import('../views/AuditView.vue'),
+                    meta: { title: 'Аудит' }
                 },
                 {
                     path: 'users',
-                    component: () => import('../views/UsersView.vue')
+                    component: () => import('../views/UsersView.vue'),
+                    meta: { title: 'Пользователи' }
                 }
             ]
         },
@@ -74,7 +83,7 @@ router.beforeEach(async (to) =>
 {
     if (!isInitialized.value)
     {
-        await initializeAuth
+        await initializeAuth()
     }
 
     if (to.meta.requiresAuth && !currentUser.value)
